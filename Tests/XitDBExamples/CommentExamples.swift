@@ -158,4 +158,64 @@ private enum ByteSum: KeyHashing {
         let unhashed = try Database(creating: MemoryStorage(), hashSize: 32)
         #expect(throws: XitDBError.noKeyHashing) { try addVisit(to: unhashed) }
     }
+
+    /// A database of one value, "answer", in a new file, its writer gone.
+    private static func writeTheAnswer(at path: String) throws {
+        let written = try Database(creating: BufferedFileStorage(path: path, access: .create), hashing: SHA256.self)
+        try written.withTransaction { root in try HashMap(root).put(UInt64(42), forKey: "answer") }
+    }
+
+    /// `ReadOnlyDatabase.init(path:lock:reading:hashSize:)`: a reader opened
+    /// by its path reads what the writer committed, with no hasher.
+    @Test func aReaderOpenedByItsPath() throws {
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+        try Self.writeTheAnswer(at: scratch.path("main.db"))
+
+        let database = try ReadOnlyDatabase(path: scratch.path("main.db"))
+        #expect(database.header.hashSize == 32)
+        #expect(try HashMap(database.rootCursor).cursor(forHash: sha256("answer"))?.read(UInt64.self) == 42)
+    }
+
+    /// `ReadOnlyDatabase.init(path:lock:reading:hashing:)`: the same with
+    /// the hasher of its keys, through a map.
+    @Test func aReaderOpenedByItsPathWithItsHasher() throws {
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+        try Self.writeTheAnswer(at: scratch.path("main.db"))
+
+        let database = try ReadOnlyDatabase(path: scratch.path("main.db"), reading: .memoryMap, hashing: SHA256.self)
+        #expect(try HashMap(database.rootCursor).value(forKey: "answer", as: UInt64.self) == 42)
+    }
+
+    /// `ReadOnlyDatabase.init(path:lock:reading:hashSize:)`: a reader that
+    /// keeps its storage has it to ask.
+    @Test func aReaderThatKeepsItsStorageToAskIt() throws {
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+        try Self.writeTheAnswer(at: scratch.path("main.db"))
+
+        // The storage is kept, to be asked.
+        let storage = try ReadOnlyFileStorage(path: scratch.path("main.db"), reading: .memoryMap)
+        let database = try ReadOnlyDatabase(opening: storage)
+        let mapped = storage.isMemoryMapped
+        // A scratch folder is on this machine's own volume, which is mapped.
+        #expect(mapped)
+        #expect(try HashMap(database.rootCursor).cursor(forHash: sha256("answer"))?.read(UInt64.self) == 42)
+    }
+
+    /// `FileReading.isThroughAMap`: a writer's lock that follows the way of
+    /// reading opens by each of the three, and its storage is asked as told.
+    @Test(arguments: [FileReading.fileCalls, .memoryMap, .memoryMapReadAhead])
+    func theLockFollowsTheWayOfReading(reading: FileReading) throws {
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+
+        // The lock follows the way of reading, which the program was told.
+        let lock: FileLock? = reading.isThroughAMap ? .exclusive : nil
+        let storage = try BufferedFileStorage(
+            path: scratch.path("main.db"), access: .create, lock: lock, reading: reading)
+        #expect(storage.requestedReading == reading)
+        #expect((lock == nil) == (reading == .fileCalls))
+    }
 }

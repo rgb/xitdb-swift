@@ -149,13 +149,11 @@ offset 24, a multiple of eight, and the data starts at 32. A new database is 57 
 
 ### The reader pattern
 
-A reader opens the file to be read, with a storage of its own, a ``ReadOnlyFileStorage``, and a ``ReadOnlyDatabase``
-over it:
+A reader opens the file to be read, under a database of its own that only reads, a ``ReadOnlyDatabase``:
 
 ```swift
-// The reader: a storage of its own, opened to be read, and a database that only reads.
-let storage = try ReadOnlyFileStorage(path: "main.db")
-let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
+// The reader: the file opened to be read, under a database that only reads.
+let database = try ReadOnlyDatabase(path: "main.db", hashing: SHA256.self)
 let list = try ArrayList(database.rootCursor)
 ```
 
@@ -164,6 +162,19 @@ a writer commits. A read through the root looks at the file each time, so it see
 from one root comes from one commit, and is not affected by what is committed afterwards. Through a memory map that look costs
 several times the read, and by file calls about as much as the read: a reader that reads much takes the last moment's cursor
 once for each commit it wants to see, and reads through it, as <doc:HowAFileIsRead> shows.
+
+Opened by a path, the database opens the file itself, as a ``ReadOnlyFileStorage`` that it keeps to itself: the form for a
+reader that reads and goes. Such a reader has no storage to ask. It cannot learn whether a memory map it asked for was had
+(<doc:HowAFileIsRead>), nor that its file was replaced under its name, below; and its file is closed, and a lock it took
+let go, only when the database and what was made from it have gone. A reader that asks its storage anything, closes it, or
+lets a lock go at a moment of its choosing opens the storage itself, keeps it, and opens the database over it:
+
+```swift
+// A reader that keeps its storage, to ask it and to close it.
+let storage = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMap)
+let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
+let mapped = storage.isMemoryMapped
+```
 
 A ``ReadOnlyDatabase`` has no writing members, and its root is a ``Cursor`` of ``ReadOnly`` access, so the collections made
 from it are the read-only ones: a write through a reader does not compile. It reads any ``ReadableStorage``, a storage of
@@ -190,7 +201,8 @@ let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
 
 A reader keeps the file it opened. When the writer brings a new file under the name, as a sync from 0 does
 (<doc:Replication>), or a restore or a deployment replaces the file, the reader goes on reading the old one, whole;
-``ReadOnlyFileStorage/isStillAtPath`` tells it, and it opens the path again.
+``ReadOnlyFileStorage/isStillAtPath`` tells it, and it opens the path again. A reader that lives beside such a writer
+therefore keeps its storage.
 
 ### The lock
 

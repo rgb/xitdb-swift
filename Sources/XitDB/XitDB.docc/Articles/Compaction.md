@@ -44,14 +44,14 @@ A compaction from a snapshot reads through the map of the storage the snapshot w
 opened, so a snapshot of a storage opened with ``FileReading/memoryMap``, the writer's way for reads by key, brings a
 cold file in a page at a time (<doc:HowAFileIsRead>). The task that compacts opens the file itself, to be read, with
 ``FileReading/memoryMapReadAhead``, which tells the system nothing of how the file is read, and compacts a snapshot of
-that, beside the writer's storage in the same process. It opens the storage and the database itself, since neither is
-`Sendable`:
+that, beside the writer's storage in the same process. It opens the database itself, by the file's path, since a
+database is not `Sendable`:
 
 ```swift
 // The task that compacts: the file opened to be read, through a map that reads ahead,
 // and the commit a snapshot pins.
-let source = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMapReadAhead)
-let reader = try ReadOnlyDatabase(opening: source, hashing: SHA256.self)
+let reader = try ReadOnlyDatabase(
+    path: "main.db", reading: .memoryMapReadAhead, hashing: SHA256.self)
 let pinned = SnapshotDatabase(try reader.snapshot())
 let target = try BufferedFileStorage(path: "compact.db", access: .truncate)
 var offsets = MemoryOffsetMap()

@@ -12,16 +12,23 @@
 /// compile here.
 ///
 /// ```swift
-/// let storage = try ReadOnlyFileStorage(path: "main.db")
-/// let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
+/// let database = try ReadOnlyDatabase(path: "main.db", hashing: SHA256.self)
 /// let list = try ArrayList(database.rootCursor)
 /// ```
 ///
+/// Opened by a path, it opens the file itself, to be read, as a
+/// ``ReadOnlyFileStorage`` that it keeps to itself: the form for a reader
+/// that reads and goes. A reader that asks its storage anything, closes it
+/// or lets a lock go at a moment of its choosing opens the storage, keeps
+/// it and opens the database over it, as ``init(path:lock:reading:hashSize:)``
+/// says.
+///
 /// It is opened over any ``ReadableStorage``, so a storage of your own that
 /// can only read is enough, and it never writes to the storage it is given,
-/// whatever that storage could do. A reader of a file opens a
-/// ``ReadOnlyFileStorage`` all the same: that is how a storage reads beside
-/// a writer, with no lock, through a memory map included.
+/// whatever that storage could do. A reader of a file reads through a
+/// ``ReadOnlyFileStorage`` all the same, its own or the one a path opens:
+/// that is how a storage reads beside a writer, with no lock, through a
+/// memory map included.
 ///
 /// It serves what a ``Database`` serves to a reader, as
 /// ``ReadableDatabase`` lists it: a ``Snapshot`` for other threads and
@@ -82,6 +89,101 @@ public final class ReadOnlyDatabase: ReadableDatabase {
             random: RandomSource(SystemRandomNumberGenerator()), hasher: KeyHasher(hashing))
         engine.servesAReadOnlyDatabase = true
         engine.readingOwner = self
+    }
+
+    /// Opens the file at a path to be read, and the database in it: the
+    /// short form, for a reader that reads and goes.
+    ///
+    /// This is ``init(opening:hashSize:)`` over a ``ReadOnlyFileStorage``
+    /// opened with the same path, lock and way of reading, and nothing
+    /// more: it opens what those two open and refuses what they refuse,
+    /// with their errors.
+    ///
+    /// ```swift
+    /// let database = try ReadOnlyDatabase(path: "main.db")
+    /// ```
+    ///
+    /// The database holds the file from then on, and nothing else does. A
+    /// lock is let go when the database has gone with every cursor,
+    /// collection and iterator made from it, and the file is closed then
+    /// too, or when the last ``Snapshot`` of the database goes if one is
+    /// alive still. Where the file opens and the database in it is
+    /// refused, both happen before the error is thrown.
+    ///
+    /// The storage is not handed out, so there is nothing to ask it and no
+    /// way to close it. A reader that wants to know whether the map it
+    /// asked for was had (``ReadOnlyFileStorage/isMemoryMapped``), that
+    /// follows a writer which may replace the file under its name and so
+    /// has to ask (``ReadOnlyFileStorage/isStillAtPath``), that closes its
+    /// file (``ReadOnlyFileStorage/close()``), or that lets a lock go at a
+    /// moment of its choosing, opens the storage itself and keeps it:
+    ///
+    /// ```swift
+    /// // The storage is kept, to be asked.
+    /// let storage = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMap)
+    /// let database = try ReadOnlyDatabase(opening: storage)
+    /// let mapped = storage.isMemoryMapped
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - path: The path of the file, which must exist.
+    ///   - lock: An advisory lock to take on the file, or `nil` for none,
+    ///     which is what a reader wants: see ``FileLock/shared`` for what a
+    ///     reader's lock does to the file's writer. One taken here is held
+    ///     for the database's life, as above.
+    ///   - reading: How the file is read, as
+    ///     ``ReadOnlyFileStorage/init(path:lock:reading:)`` says, with what
+    ///     a memory map asks of the file. A map that is asked for here and
+    ///     not had, as on a volume that is not this machine's own, is not
+    ///     reported: the file is then read by file calls, to the same
+    ///     result and more slowly.
+    ///   - hashSize: The size in bytes the database's hashes must have, or
+    ///     `nil` to take whatever the database records.
+    /// - Throws: What ``ReadOnlyFileStorage/init(path:lock:reading:)``
+    ///   throws, ``XitDBError/storageFailure(errno:)`` with `ENOENT` where
+    ///   no file is at the path among them, and then what
+    ///   ``init(opening:hashSize:)`` throws for the file that opened.
+    public convenience init(
+        path: String,
+        lock: FileLock? = nil,
+        reading: FileReading = .fileCalls,
+        hashSize: Int? = nil
+    ) throws(XitDBError) {
+        try self.init(opening: ReadOnlyFileStorage(path: path, lock: lock, reading: reading), hashSize: hashSize)
+    }
+
+    /// Opens the file at a path to be read, and the database in it, with
+    /// the hasher of its keys.
+    ///
+    /// This is ``init(path:lock:reading:hashSize:)`` with the hash size
+    /// the hasher's, as ``init(opening:hashing:)`` is of
+    /// ``init(opening:hashSize:)``: the short form for a reader that reads
+    /// and goes, with everything said there of the storage it opens and
+    /// keeps to itself.
+    ///
+    /// ```swift
+    /// let database = try ReadOnlyDatabase(path: "main.db", reading: .memoryMap, hashing: SHA256.self)
+    /// ```
+    ///
+    /// - Parameters:
+    ///   - path: The path of the file, which must exist.
+    ///   - lock: An advisory lock to take on the file, or `nil` for none,
+    ///     which is what a reader wants. One taken here is held for the
+    ///     database's life.
+    ///   - reading: How the file is read. A map that is asked for here and
+    ///     not had is not reported.
+    ///   - hashing: The hash function of the database's keys. Its
+    ///     ``KeyHashing/size`` must be the database's hash size.
+    /// - Throws: What ``ReadOnlyFileStorage/init(path:lock:reading:)``
+    ///   throws, and then what ``init(opening:hashing:)`` throws for the
+    ///   file that opened.
+    public convenience init(
+        path: String,
+        lock: FileLock? = nil,
+        reading: FileReading = .fileCalls,
+        hashing: (some KeyHashing).Type
+    ) throws(XitDBError) {
+        try self.init(opening: ReadOnlyFileStorage(path: path, lock: lock, reading: reading), hashing: hashing)
     }
 
     /// A database over the engine a read-only cursor holds, when the one it

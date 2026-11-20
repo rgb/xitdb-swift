@@ -1,7 +1,7 @@
 // A storage opened by a `FilePath`, where the system has the type without
 // a dependency: Apple's platforms, whose System framework it is. On Linux
 // `FilePath` is the swift-system package's, which this package does not
-// take, so these three initialisers are not there.
+// take, so these initialisers are not there.
 #if canImport(System)
     public import System
     public import XitDB
@@ -72,6 +72,49 @@
             reading: FileReading = .fileCalls
         ) throws(XitDBError) {
             try self.init(path: path.string, lock: lock, reading: reading)
+        }
+    }
+
+    extension ReadOnlyDatabase {
+        /// Opens the file at a `FilePath` to be read, and the database in
+        /// it: `init(path:lock:reading:hashSize:)` with the path's string,
+        /// the short form for a reader that reads and goes. On Apple's
+        /// platforms only.
+        ///
+        /// - Parameters:
+        ///   - path: The file's path.
+        ///   - lock: The advisory lock to take, if any.
+        ///   - reading: How the file is read.
+        ///   - hashSize: The size in bytes the database's hashes must
+        ///     have, or `nil` to take whatever the database records.
+        /// - Throws: What the initialiser that takes a string throws.
+        public convenience init(
+            path: FilePath,
+            lock: FileLock? = nil,
+            reading: FileReading = .fileCalls,
+            hashSize: Int? = nil
+        ) throws(XitDBError) {
+            try self.init(path: path.string, lock: lock, reading: reading, hashSize: hashSize)
+        }
+
+        /// Opens the file at a `FilePath` to be read, and the database in
+        /// it, with the hasher of its keys:
+        /// `init(path:lock:reading:hashing:)` with the path's string. On
+        /// Apple's platforms only.
+        ///
+        /// - Parameters:
+        ///   - path: The file's path.
+        ///   - lock: The advisory lock to take, if any.
+        ///   - reading: How the file is read.
+        ///   - hashing: The hash function of the database's keys.
+        /// - Throws: What the initialiser that takes a string throws.
+        public convenience init(
+            path: FilePath,
+            lock: FileLock? = nil,
+            reading: FileReading = .fileCalls,
+            hashing: (some KeyHashing).Type
+        ) throws(XitDBError) {
+            try self.init(path: path.string, lock: lock, reading: reading, hashing: hashing)
         }
     }
 #endif

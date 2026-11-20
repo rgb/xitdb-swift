@@ -52,8 +52,12 @@ is opened. The path is taken from the URL without percent-encoding, so a name wi
 the file of that name. Access to a folder the app was granted (a security-scoped URL) is yours to start and to stop around
 the storage's life.
 
-On Apple's platforms the three are opened by a `FilePath` as well. The type is the System framework's there; on Linux it is
-the swift-system package's, a dependency this package does not take, so those three initialisers are Apple's platforms' only.
+`ReadOnlyDatabase` is opened by a URL as it is by a path, the short form for a reader that reads and goes, with the same
+arguments and the same rule for the URL: it opens the file itself and keeps the storage to itself.
+
+On Apple's platforms the three storages and `ReadOnlyDatabase` are opened by a `FilePath` as well. The type is the System
+framework's there; on Linux it is the swift-system package's, a dependency this package does not take, so those initialisers
+are Apple's platforms' only.
 A path written as a string literal goes to the initialiser that takes a `String`, with this module imported as without it.
 
 ### Data

@@ -26,6 +26,7 @@ import XitDBHashing
         #expect(writer.requestedReading == .memoryMap)
 
         // A reader that reads by key, through a map the system is told is read in no order.
+        // It keeps its storage, to ask it whether the map was had.
         let storage = try ReadOnlyFileStorage(path: scratch.path("main.db"), reading: .memoryMap)
         let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
         #expect(storage.requestedReading == .memoryMap)

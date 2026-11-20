@@ -102,9 +102,8 @@ import XitDBHashing
         let history = try ArrayList<ReadWrite>(writer.rootCursor)
         try history.append(.slot(nil))
 
-        // The reader: a storage of its own, opened to be read, and a database that only reads.
-        let storage = try ReadOnlyFileStorage(path: scratch.path("main.db"))
-        let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
+        // The reader: the file opened to be read, under a database that only reads.
+        let database = try ReadOnlyDatabase(path: scratch.path("main.db"), hashing: SHA256.self)
         let list = try ArrayList(database.rootCursor)
         #expect(try list.count == 1)
 
@@ -117,6 +116,31 @@ import XitDBHashing
         try history.append(.slot(nil))
         #expect(try ArrayList(snapshot.rootCursor).count == 2)
         #expect(try list.count == 3)
+    }
+
+    @Test func aReaderThatKeepsItsStorage() throws {
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+
+        // The writer.
+        let writerStorage = try BufferedFileStorage(path: scratch.path("main.db"), access: .create)
+        let writer = try Database(creating: writerStorage, hashSize: 32)
+        let history = try ArrayList<ReadWrite>(writer.rootCursor)
+        try history.append(.slot(nil))
+
+        // A reader that keeps its storage, to ask it and to close it.
+        let storage = try ReadOnlyFileStorage(path: scratch.path("main.db"), reading: .memoryMap)
+        let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
+        let mapped = storage.isMemoryMapped
+        // A scratch folder is on this machine's own volume, which is mapped.
+        #expect(mapped)
+        #expect(storage.requestedReading == .memoryMap)
+        #expect(try storage.isStillAtPath)
+        #expect(try ArrayList(database.rootCursor).count == 1)
+
+        // Closed, the storage refuses what the database comes to read.
+        #expect(storage.close())
+        #expect(throws: XitDBError.storageClosed) { try ArrayList(database.rootCursor).count }
     }
 
     @Test func aProgramThatDecidesWhileItRunsWhetherItOnlyReads() throws {

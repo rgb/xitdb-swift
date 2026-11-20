@@ -96,3 +96,54 @@ extension ReadOnlyFileStorage {
         try self.init(path: url.path(percentEncoded: false), lock: lock, reading: reading)
     }
 }
+
+extension ReadOnlyDatabase {
+    /// Opens the file a URL names to be read, and the database in it:
+    /// `init(path:lock:reading:hashSize:)` with the URL's path, the short
+    /// form for a reader that reads and goes.
+    ///
+    /// The URL has to be a file's (`isFileURL`), and its path is taken
+    /// without percent-encoding, as the storages' own initialisers take
+    /// it. The storage this opens is kept by the database and not handed
+    /// out: a reader that asks its storage anything, or closes it, opens a
+    /// `ReadOnlyFileStorage` by the URL and the database over that.
+    ///
+    /// - Parameters:
+    ///   - url: The file's URL.
+    ///   - lock: The advisory lock to take, if any.
+    ///   - reading: How the file is read.
+    ///   - hashSize: The size in bytes the database's hashes must have, or
+    ///     `nil` to take whatever the database records.
+    /// - Throws: `storageFailure(errno:)` carrying `EINVAL` if the URL is
+    ///   not a file's, before anything is opened, and what the
+    ///   initialiser that takes a path throws.
+    public convenience init(
+        url: URL,
+        lock: FileLock? = nil,
+        reading: FileReading = .fileCalls,
+        hashSize: Int? = nil
+    ) throws(XitDBError) {
+        try self.init(opening: ReadOnlyFileStorage(url: url, lock: lock, reading: reading), hashSize: hashSize)
+    }
+
+    /// Opens the file a URL names to be read, and the database in it, with
+    /// the hasher of its keys: `init(path:lock:reading:hashing:)` with the
+    /// URL's path, and everything said of the form that takes a hash size.
+    ///
+    /// - Parameters:
+    ///   - url: The file's URL.
+    ///   - lock: The advisory lock to take, if any.
+    ///   - reading: How the file is read.
+    ///   - hashing: The hash function of the database's keys.
+    /// - Throws: `storageFailure(errno:)` carrying `EINVAL` if the URL is
+    ///   not a file's, before anything is opened, and what the
+    ///   initialiser that takes a path throws.
+    public convenience init(
+        url: URL,
+        lock: FileLock? = nil,
+        reading: FileReading = .fileCalls,
+        hashing: (some KeyHashing).Type
+    ) throws(XitDBError) {
+        try self.init(opening: ReadOnlyFileStorage(url: url, lock: lock, reading: reading), hashing: hashing)
+    }
+}

@@ -9,10 +9,15 @@
 /// not compile here.
 ///
 /// ```swift
-/// let storage = try ReadOnlyFileStorage(path: "main.db")
+/// let storage = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMap)
 /// let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
-/// let list = try ArrayList(database.rootCursor)
+/// let mapped = storage.isMemoryMapped
 /// ```
+///
+/// A reader opens it itself where it has something to ask it or means to
+/// close it. One that reads and goes opens its database by the file's path
+/// (``ReadOnlyDatabase/init(path:lock:reading:hashSize:)``), which opens
+/// this storage and keeps it to itself.
 ///
 /// The file is opened for reading alone, so one that this process may not
 /// write opens too. A reader needs no lock, also with a memory map: it

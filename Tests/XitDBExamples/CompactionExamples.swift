@@ -57,15 +57,14 @@ import XitDBHashing
 
         // The task that compacts: the file opened to be read, through a map that reads ahead,
         // and the commit a snapshot pins.
-        let source = try ReadOnlyFileStorage(path: scratch.path("main.db"), reading: .memoryMapReadAhead)
-        let reader = try ReadOnlyDatabase(opening: source, hashing: SHA256.self)
+        let reader = try ReadOnlyDatabase(
+            path: scratch.path("main.db"), reading: .memoryMapReadAhead, hashing: SHA256.self)
         let pinned = SnapshotDatabase(try reader.snapshot())
         let target = try BufferedFileStorage(path: scratch.path("compact.db"), access: .truncate)
         var offsets = MemoryOffsetMap()
         let compacted = try pinned.compact(into: target, offsetMap: &offsets)
 
-        // The reader takes no lock, so the writer's does not refuse it, and it is mapped.
-        #expect(source.isMemoryMapped)
+        // The reader takes no lock, so the writer's does not refuse it.
         let history = try ArrayList<ReadOnly>(compacted.rootCursor)
         #expect(try history.count == 1)
         let moment = try HashMap<ReadOnly>(history.cursor(at: 0)!)

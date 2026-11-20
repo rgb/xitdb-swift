@@ -128,8 +128,26 @@ public enum FileReading: Sendable, Hashable {
     /// ahead, with nothing told to the system.
     case memoryMapReadAhead
 
-    /// Whether the file is to be read through a memory map.
-    var isThroughAMap: Bool { self != .fileCalls }
+    /// Whether the file is to be read through a memory map: `true` for
+    /// ``memoryMap`` and for ``memoryMapReadAhead``, `false` for
+    /// ``fileCalls``.
+    ///
+    /// It is what a storage's opening goes by, so that a rule which follows
+    /// the way of reading is written as the library states it. A storage
+    /// that writes needs the exclusive lock for either map and none by file
+    /// calls (``XitDBError/memoryMapNeedsLock``):
+    ///
+    /// ```swift
+    /// // The lock follows the way of reading, which the program was told.
+    /// let lock: FileLock? = reading.isThroughAMap ? .exclusive : nil
+    /// let storage = try BufferedFileStorage(
+    ///     path: "main.db", access: .create, lock: lock, reading: reading)
+    /// ```
+    ///
+    /// It says what was asked for. Whether a storage's reads do go through
+    /// a map is the storage's to say, since a map that is asked for is not
+    /// had on every volume (``FileStorage/isMemoryMapped``).
+    public var isThroughAMap: Bool { self != .fileCalls }
 }
 
 /// The system calls a file storage makes, which tests replace to watch

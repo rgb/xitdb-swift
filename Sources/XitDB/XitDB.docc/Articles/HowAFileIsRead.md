@@ -15,11 +15,14 @@ are file writes whichever it is, and what is read is the same.
 
 ```swift
 // A reader that reads by key, through a map the system is told is read in no order.
+// It keeps its storage, to ask it whether the map was had.
 let storage = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMap)
 let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
 ```
 
-``ReadOnlyFileStorage/requestedReading`` is what was asked, and ``ReadOnlyFileStorage/isMemoryMapped`` what is so. A
+``ReadOnlyFileStorage/requestedReading`` is what was asked, and ``ReadOnlyFileStorage/isMemoryMapped`` what is so: the
+storage's to say, which is why this reader keeps its storage where one that reads and goes opens its database by the
+path (<doc:Storage>). A
 file on a volume that is not this machine's own is read by file calls though a map was asked for, with no error, and
 `isMemoryMapped` is `false` from the start. A developer meets that first in a folder of the host passed into a Linux
 virtual machine, or into a container in one, which Linux mounts as 9p, virtiofs or FUSE (a bind mount on a Linux host
