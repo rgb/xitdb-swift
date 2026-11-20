@@ -41,20 +41,43 @@ import XitDBHashing
     /// The error of an opener that is refused the lock.
     private static let busy = XitDBError.storageFailure(errno: EWOULDBLOCK)
 
-    /// A database with one value in a new file, its writer gone.
-    private static func write(at url: URL) throws {
-        let database = try Database(
-            creating: BufferedFileStorage(url: url, access: .create, durability: .none), hashing: SHA256.self)
+    /// A database with one value in a new file, its writer gone, its keys
+    /// hashed with SHA-256, or with SHA-1 for a file whose hashes are of
+    /// another size.
+    private static func write(at url: URL, withSHA1: Bool = false) throws {
+        let storage = try BufferedFileStorage(url: url, access: .create, durability: .none)
+        let database =
+            withSHA1
+            ? try Database(creating: storage, hashing: Insecure.SHA1.self)
+            : try Database(creating: storage, hashing: SHA256.self)
         try HashMap(database.rootCursor).put(UInt64(42), forKey: "answer")
     }
 
-    /// The value under "answer", by the key where the database has a
-    /// hasher and by the key's hash where it has none.
-    private static func answer(in database: ReadOnlyDatabase, keyed: Bool) throws -> UInt64? {
-        let map = try HashMap(database.rootCursor)
-        return keyed
-            ? try map.value(forKey: "answer", as: UInt64.self)
-            : try map.cursor(forHash: SHA256.keyHash(of: "answer"))?.read(UInt64.self)
+    /// What an opening gives: a database, or the error it throws.
+    private typealias Opening = () throws(XitDBError) -> ReadOnlyDatabase
+
+    /// The value under "answer" read by its key's hash, which a database
+    /// reads with a hasher or with none: the value, or the error.
+    private static func byHash(_ open: Opening) -> Result<UInt64?, XitDBError> {
+        Result { () throws(XitDBError) in
+            try HashMap(try open().rootCursor).cursor(forHash: SHA256.keyHash(of: "answer"))?.read(UInt64.self)
+        }
+    }
+
+    /// The value under "answer" read by its key, which only a database
+    /// that was given a hasher does: the value, or the error.
+    private static func byKey(_ open: Opening) -> Result<UInt64?, XitDBError> {
+        Result { () throws(XitDBError) in
+            try HashMap(try open().rootCursor).value(forKey: "answer", as: UInt64.self)
+        }
+    }
+
+    /// The same read through a snapshot of the database, which holds the
+    /// database's hasher.
+    private static func byKeyInASnapshot(_ open: Opening) -> Result<UInt64?, XitDBError> {
+        Result { () throws(XitDBError) in
+            try HashMap(try open().snapshot().rootCursor).value(forKey: "answer", as: UInt64.self)
+        }
     }
 
     /// How the storage a database keeps was asked to read its file.
@@ -74,20 +97,40 @@ import XitDBHashing
         #expect(url.absoluteString.contains("%20"))
         try Self.write(at: url)
 
-        #expect(try Self.answer(in: try ReadOnlyDatabase(url: url), keyed: false) == 42)
-        #expect(try Self.answer(in: try ReadOnlyDatabase(url: url, hashSize: 32), keyed: false) == 42)
-        #expect(try Self.answer(in: try ReadOnlyDatabase(url: url, hashing: SHA256.self), keyed: true) == 42)
-        // With no hasher given there is none, as by a path.
-        #expect(throws: XitDBError.noKeyHashing) { try Self.answer(in: try ReadOnlyDatabase(url: url), keyed: true) }
+        #expect(Self.byHash { () throws(XitDBError) in try ReadOnlyDatabase(url: url) } == .success(42))
+        #expect(Self.byHash { () throws(XitDBError) in try ReadOnlyDatabase(url: url, hashSize: 32) } == .success(42))
+        // The hasher is the database's, and its snapshots', where the
+        // opening was given one, and only there, as by a path.
+        #expect(
+            Self.byKey { () throws(XitDBError) in try ReadOnlyDatabase(url: url, hashing: SHA256.self) } == .success(42)
+        )
+        #expect(
+            Self.byKeyInASnapshot { () throws(XitDBError) in try ReadOnlyDatabase(url: url, hashing: SHA256.self) }
+                == .success(42))
+        #expect(Self.byKey { () throws(XitDBError) in try ReadOnlyDatabase(url: url) } == .failure(.noKeyHashing))
+        #expect(
+            Self.byKey { () throws(XitDBError) in try ReadOnlyDatabase(url: url, hashSize: 32) }
+                == .failure(.noKeyHashing))
 
-        // The hash's size.
+        // The hash's size, on a file of each size: one that is not the
+        // file's is refused, and the file's own opens.
+        let other = folder.url.appendingPathComponent("sha1.db")
+        try Self.write(at: other, withSHA1: true)
         #expect(throws: XitDBError.invalidHashSize) { _ = try ReadOnlyDatabase(url: url, hashSize: 20) }
+        #expect(throws: XitDBError.invalidHashSize) { _ = try ReadOnlyDatabase(url: other, hashSize: 32) }
+        #expect(throws: Never.self) { _ = try ReadOnlyDatabase(url: other, hashSize: 20) }
         #expect(throws: XitDBError.invalidHashSize) { _ = try ReadOnlyDatabase(url: url, hashing: Insecure.SHA1.self) }
+        #expect(throws: XitDBError.invalidHashSize) { _ = try ReadOnlyDatabase(url: other, hashing: SHA256.self) }
 
-        // How the file is read, in each form.
+        // How the file is read, each way in each form.
         #expect(try Self.reading(of: try ReadOnlyDatabase(url: url)) == .fileCalls)
-        #expect(try Self.reading(of: try ReadOnlyDatabase(url: url, hashing: SHA256.self)) == .fileCalls)
         #expect(try Self.reading(of: try ReadOnlyDatabase(url: url, reading: .memoryMap)) == .memoryMap)
+        #expect(
+            try Self.reading(of: try ReadOnlyDatabase(url: url, reading: .memoryMapReadAhead)) == .memoryMapReadAhead)
+        #expect(try Self.reading(of: try ReadOnlyDatabase(url: url, hashing: SHA256.self)) == .fileCalls)
+        #expect(
+            try Self.reading(of: try ReadOnlyDatabase(url: url, reading: .memoryMap, hashing: SHA256.self))
+                == .memoryMap)
         #expect(
             try Self.reading(of: try ReadOnlyDatabase(url: url, reading: .memoryMapReadAhead, hashing: SHA256.self))
                 == .memoryMapReadAhead)
@@ -139,16 +182,40 @@ import XitDBHashing
             let path = FilePath(url.path(percentEncoded: false))
             try Self.write(at: url)
 
-            #expect(try Self.answer(in: try ReadOnlyDatabase(path: path), keyed: false) == 42)
-            #expect(try Self.answer(in: try ReadOnlyDatabase(path: path, hashSize: 32), keyed: false) == 42)
-            #expect(try Self.answer(in: try ReadOnlyDatabase(path: path, hashing: SHA256.self), keyed: true) == 42)
+            #expect(Self.byHash { () throws(XitDBError) in try ReadOnlyDatabase(path: path) } == .success(42))
+            #expect(
+                Self.byHash { () throws(XitDBError) in try ReadOnlyDatabase(path: path, hashSize: 32) } == .success(42))
+            #expect(
+                Self.byKey { () throws(XitDBError) in try ReadOnlyDatabase(path: path, hashing: SHA256.self) }
+                    == .success(42))
+            #expect(
+                Self.byKeyInASnapshot { () throws(XitDBError) in try ReadOnlyDatabase(path: path, hashing: SHA256.self)
+                } == .success(42))
+            #expect(Self.byKey { () throws(XitDBError) in try ReadOnlyDatabase(path: path) } == .failure(.noKeyHashing))
+            #expect(
+                Self.byKey { () throws(XitDBError) in try ReadOnlyDatabase(path: path, hashSize: 32) }
+                    == .failure(.noKeyHashing))
+
+            let otherURL = folder.url.appendingPathComponent("sha1.db")
+            let other = FilePath(otherURL.path(percentEncoded: false))
+            try Self.write(at: otherURL, withSHA1: true)
             #expect(throws: XitDBError.invalidHashSize) { _ = try ReadOnlyDatabase(path: path, hashSize: 20) }
+            #expect(throws: XitDBError.invalidHashSize) { _ = try ReadOnlyDatabase(path: other, hashSize: 32) }
+            #expect(throws: Never.self) { _ = try ReadOnlyDatabase(path: other, hashSize: 20) }
             #expect(throws: XitDBError.invalidHashSize) {
                 _ = try ReadOnlyDatabase(path: path, hashing: Insecure.SHA1.self)
             }
+            #expect(throws: XitDBError.invalidHashSize) { _ = try ReadOnlyDatabase(path: other, hashing: SHA256.self) }
 
             #expect(try Self.reading(of: try ReadOnlyDatabase(path: path)) == .fileCalls)
             #expect(try Self.reading(of: try ReadOnlyDatabase(path: path, reading: .memoryMap)) == .memoryMap)
+            #expect(
+                try Self.reading(of: try ReadOnlyDatabase(path: path, reading: .memoryMapReadAhead))
+                    == .memoryMapReadAhead)
+            #expect(try Self.reading(of: try ReadOnlyDatabase(path: path, hashing: SHA256.self)) == .fileCalls)
+            #expect(
+                try Self.reading(of: try ReadOnlyDatabase(path: path, reading: .memoryMap, hashing: SHA256.self))
+                    == .memoryMap)
             #expect(
                 try Self.reading(
                     of: try ReadOnlyDatabase(path: path, reading: .memoryMapReadAhead, hashing: SHA256.self))

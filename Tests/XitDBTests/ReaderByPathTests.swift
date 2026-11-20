@@ -237,10 +237,10 @@ import XitDBHashing
         let snapshot: Snapshot
         var map: HashMap<ReadOnly>?
         do {
-            let database = try ReadOnlyDatabase(path: path, lock: .exclusive, reading: reading)
-            guard try Self.fileStorage(under: database).isMemoryMapped == reading.isThroughAMap else {
-                throw NotReadThroughTheMap(path: path)
-            }
+            let database = try ReadOnlyDatabase(path: path, lock: .exclusive, reading: reading, hashing: SHA256.self)
+            let storage = try Self.fileStorage(under: database)
+            #expect(storage.requestedReading == reading)
+            guard storage.isMemoryMapped == reading.isThroughAMap else { throw NotReadThroughTheMap(path: path) }
             snapshot = try database.snapshot()
             map = try HashMap(database.rootCursor)
         }
