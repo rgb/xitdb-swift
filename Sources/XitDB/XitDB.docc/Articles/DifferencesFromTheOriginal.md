@@ -91,7 +91,11 @@ these two are the places where the port's files match byte for byte that branch'
   cutting such bytes off, and the cut is refused, where until then the original took it and did nothing. In the port a write
   through a file opened to be read does not compile (see the differences that are only the API, below); the engine underneath,
   which the conformance suite holds to the original's behaviour on such a file, fails at once on both, and refuses the cut as the
-  original now does.
+  original now does. What a creation that did not finish leaves, a database header and no first commit in no more bytes than a new
+  database has, is refused by both when it is opened to be read: by the original since `2b8a980` with `NonResizable`, as opening
+  cuts it to create it again, and by the port's ``ReadOnlyDatabase``, which cuts nothing, with
+  ``XitDBError/untrustedRootHeader(lastVerified:)`` where the first commit's trailer is whole, and otherwise with
+  ``XitDBError/invalidDatabase``, or ``XitDBError/endOfStream`` before the root header is whole.
 - **Parts of a path after a remove** are ignored by the original. The port's path API refuses them, and since that API is internal,
   only the package's own code can meet this.
 - **The original syncs after every write outside a transaction**, including ones that commit nothing. The port syncs after a
