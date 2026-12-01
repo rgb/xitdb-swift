@@ -83,7 +83,7 @@ extension DatabaseReader {
         var buffer = InlineArray<418, UInt8>(repeating: 0)
         var nodePtr = rootPtr
         var rem = rank
-        for _ in 0...BTree.maxHeight {
+        for _ in 0..<BTree.maxHeight {
             var span = buffer.mutableSpan
             // nothing for a node before the data, which decodes as one cut
             // short at its first byte

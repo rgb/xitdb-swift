@@ -15,7 +15,7 @@ import Testing
 /// - A walk of a tree enters no more nodes than its file, or the elements
 ///   it gives, allow (`invalidBTreeNode`): a sorted map's or set's no more
 ///   than the file has room for, a linked array list's no more than
-///   sixty-five for each element given and for the next.
+///   sixty-four for each element given and for the next.
 ///
 /// No count is held against the tree under it: the files whose header or
 /// whose branch disagrees with its tree are in `DamagedTreeTests` and
@@ -796,7 +796,7 @@ import Testing
     /// nodes that give nothing, of a dozen that are there. The walk gives
     /// the first leaf's eight and is refused, a sorted tree's when it has
     /// entered more nodes than the file has room for and a list's when it
-    /// has entered more than sixty-five for each of the eight and the
+    /// has entered more than sixty-four for each of the eight and the
     /// next; before it counted nodes it went through all five thousand and
     /// gave the rest. A read by position or by key goes down one node at a
     /// level and answers as it did.
@@ -845,16 +845,16 @@ import Testing
         }
     }
 
-    /// The list's bound is sixty-five nodes for each element given so far
-    /// and for the next, exactly. With nothing given, the root leads to
-    /// sixty-five nodes that give nothing, and then to sixty-six; with the
-    /// first leaf's eight given, which is one node entered, to 584 more,
-    /// nine times sixty-five in all, and then to 585. The walk goes
-    /// through the first of each pair and ends, and is refused in the
-    /// second.
+    /// The list's bound is sixty-four nodes, the depth a tree can have,
+    /// for each element given so far and for the next, exactly. With
+    /// nothing given, the root leads to sixty-four nodes that give
+    /// nothing, and then to sixty-five; with the first leaf's eight given,
+    /// which is one node entered, to 575 more, nine times sixty-four in
+    /// all, and then to 576. The walk goes through the first of each pair
+    /// and ends, and is refused in the second.
     @Test(arguments: [0, 8])
     func theWalkOfAListIsBoundedByTheElementsItHasGiven(given: Int) throws {
-        let allowed = (given + 1) * 65
+        let allowed = (given + 1) * 64
         for (over, refused) in [(0, false), (1, true)] {
             let subject = try Subject(.memory, room: 4000)
             let rootPtr = try subject.tree("linkedArrayList").rootPtr

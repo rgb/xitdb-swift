@@ -256,7 +256,7 @@ extension DatabaseReader {
     /// `sortedGet`.
     func sortedGet(rootPtr: UInt64, key: Span<UInt8>) throws(XitDBError) -> Slot? {
         var nodePtr = rootPtr
-        for _ in 0...BTree.maxHeight {
+        for _ in 0..<BTree.maxHeight {
             let node = try sortedNode(at: nodePtr)
             switch node.kind {
             case .leaf:
@@ -278,7 +278,7 @@ extension DatabaseReader {
     func sortedRank(rootPtr: UInt64, key: Span<UInt8>) throws(XitDBError) -> UInt64 {
         var nodePtr = rootPtr
         var rank: UInt64 = 0
-        for _ in 0...BTree.maxHeight {
+        for _ in 0..<BTree.maxHeight {
             let node = try sortedNode(at: nodePtr)
             switch node.kind {
             case .leaf:
@@ -400,7 +400,7 @@ extension Database {
     ) throws(XitDBError) -> (branches: FrameStack<SortedFrame>, leafPtr: UInt64, leaf: SortedNode) {
         var branches = FrameStack<SortedFrame>()
         var nodePtr = rootPtr
-        while branches.count <= BTree.maxHeight {
+        while branches.count < BTree.maxHeight {
             let node = try reader.sortedNode(at: nodePtr)
             if node.kind == .leaf {
                 return (branches, nodePtr, node)

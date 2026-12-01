@@ -34,7 +34,7 @@
 /// more of them than the file has room for. A linked array list's nodes
 /// can be in the list many times over, where a list was joined to itself,
 /// so its walk is held to what it gives instead: no more nodes than the
-/// depth a tree can have, sixty-five, for each element given so far and
+/// depth a tree can have, sixty-four, for each element given so far and
 /// for the next one. An array list's walk visits as many positions as the
 /// list's size, which the file has room for
 /// (``DatabaseReader/checkedArrayListHeader(at:)``).
@@ -288,7 +288,7 @@ struct SlotIterator {
                 reader: reader,
                 remaining: .elements(header.size),
                 bound: .elementsGiven,
-                maxDepth: BTree.maxHeight + 1,
+                maxDepth: BTree.maxHeight,
                 depthError: .invalidBTreeNode,
                 nodeOffset: BTree.nodeHeaderByteCount
             )
@@ -309,7 +309,7 @@ struct SlotIterator {
                 reader: reader,
                 remaining: .elements(header.size),
                 bound: .nodesOfASortedTree,
-                maxDepth: BTree.maxHeight + 1,
+                maxDepth: BTree.maxHeight,
                 depthError: .invalidBTreeNode,
                 nodeOffset: BTree.nodeHeaderByteCount
             )
@@ -445,7 +445,7 @@ struct SlotIterator {
             reader: reader,
             remaining: .elements(header.size),
             bound: .nodesOfASortedTree,
-            maxDepth: BTree.maxHeight + 1,
+            maxDepth: BTree.maxHeight,
             depthError: .invalidBTreeNode,
             nodeOffset: BTree.nodeHeaderByteCount
         )
@@ -454,7 +454,7 @@ struct SlotIterator {
         var before: UInt64 = 0
         var nodePtr = header.rootPtr
         try key.withBytes { (bytes: Span<UInt8>) throws(XitDBError) in
-            while depth <= BTree.maxHeight {
+            while depth < BTree.maxHeight {
                 let node = try reader.sortedNode(at: nodePtr)
                 let position = try nodePtr.offset(by: BTree.nodeHeaderByteCount)
                 switch node.kind {
@@ -497,14 +497,14 @@ struct SlotIterator {
             reader: reader,
             remaining: .elements(header.size - rank),
             bound: bound,
-            maxDepth: BTree.maxHeight + 1,
+            maxDepth: BTree.maxHeight,
             depthError: .invalidBTreeNode,
             nodeOffset: BTree.nodeHeaderByteCount
         )
 
         var nodePtr = header.rootPtr
         var rem = rank
-        while depth <= BTree.maxHeight {
+        while depth < BTree.maxHeight {
             let node = try read(nodePtr)
             let position = try nodePtr.offset(by: BTree.nodeHeaderByteCount)
             switch node.kind {

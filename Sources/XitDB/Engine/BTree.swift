@@ -30,6 +30,13 @@ enum BTree {
     /// them made by a split in turn, so a tree of this height would need
     /// more nodes appended than a file with 64-bit positions holds. A tree
     /// deeper than this is a damaged file.
+    ///
+    /// It is the original's `MAX_BTREE_DEPTH`, counted as the original
+    /// counts it since `88c63db`: a descent reads this many nodes at most,
+    /// the root the first of them, so the deepest leaf that is read is the
+    /// 64th node down, and a 64th node that is still a branch is where a
+    /// descent ends with ``XitDBError/invalidBTreeNode``. (Until then the
+    /// port read one node more.)
     static let maxHeight = 64
 
     /// The size of the kind and count bytes a node starts with, which the
@@ -152,7 +159,7 @@ extension DatabaseReader {
     func bTreeHeight(rootPtr: UInt64) throws(XitDBError) -> Int {
         var nodePtr = rootPtr
         var height = 0
-        while height <= BTree.maxHeight {
+        while height < BTree.maxHeight {
             let node = try bTreeNode(at: nodePtr)
             if node.kind == .leaf { return height }
             guard node.num > 0, node.child(0).tag == .index else { throw .invalidBTreeNode }
@@ -228,7 +235,7 @@ extension Database {
         var branches = FrameStack<Frame>()
         var nodePtr = rootPtr
         var rem = rank
-        while branches.count <= BTree.maxHeight {
+        while branches.count < BTree.maxHeight {
             let node = try reader.bTreeNode(at: nodePtr)
             if node.kind == .leaf {
                 return (branches, nodePtr, node, rem)

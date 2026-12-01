@@ -122,7 +122,7 @@ data, or into a walk without end. The original holds none of them; it bounds its
   stack is full.
 - **A walk of a tree** enters no more nodes than its file or its elements allow, and then ends with
   ``XitDBError/invalidBTreeNode``: a sorted map's or set's no more than the file has room for, at 146 bytes a node, and a linked
-  array list's no more than 65 for each element it has given and for the next.
+  array list's no more than 64, the depth a tree can have, for each element it has given and for the next.
 
 None of the four holds a size or a count against the tree under it. A position, a rank and a walk answer from the counts as they
 are, as in the original but for the iterator start above, so a size or a branch's count that is wrong but fits the file is read
