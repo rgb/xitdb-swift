@@ -213,6 +213,124 @@ import Testing
         #expect(wrong == [])
     }
 
+    /// A walk that starts at an index or at a key is held to the depth
+    /// where it goes on, and not only on its way down to its start: the
+    /// root is given a second child, the top of a chain that ends in a leaf
+    /// of one element, beside the leaf of five. A walk started in the
+    /// first leaf gives the five and comes to the chain. Where the chain's
+    /// leaf is the 64th node down, the walk gives its element and ends;
+    /// where it is the 65th, the walk is refused there. The plain walk the
+    /// same.
+    @Test(arguments: Tree.allCases, [(62, false), (63, true)])
+    func aWalkIsHeldToTheDepthWhereItGoesOn(tree: Tree, chain: (branches: Int, refused: Bool)) throws {
+        let subject = try StorageUnderTest(.memory)
+        let database = try Database(
+            storage: subject.storage, hashSize: 20, hashID: nil, fileID: 6,
+            random: FixedRandom((1...50).map { UInt64($0) }))
+        try database.withTransaction { cursor in
+            let root = try HashMap(cursor)
+            let list = try LinkedArrayList(try root.putCursor(forHash: sha1("linkedArrayList").bytes))
+            let sorted = try SortedMap(try root.putCursor(forHash: sha1("sortedMap").bytes))
+            for (number, key) in Self.keys.enumerated() {
+                try list.append(.uint(UInt64(number)))
+                try sorted.put(.uint(UInt64(number)), forKey: key)
+            }
+            try root.put(.bytes(zeros(100 * 418)), forHash: sha1("room").bytes)
+        }
+        let header = try #require(try database.rootCursor.readPathSlot([.hashMapGet(.value, sha1(tree.rawValue))]))
+            .value
+        let room = try #require(try database.rootCursor.readPathSlot([.hashMapGet(.value, sha1("room"))])).value
+        let firstLeaf = try database.reader.bTreeHeader(at: header).rootPtr
+        var next = room + 8
+        func place(_ node: [UInt8]) throws -> UInt64 {
+            try writeBytes(subject.storage, node, at: next)
+            defer { next += UInt64(node.count) }
+            return next
+        }
+        // A second leaf, of one element: the first leaf's last, again.
+        var leaf = zeros(146)
+        leaf[0] = 0
+        leaf[1] = 1
+        leaf.replaceSubrange(2..<11, with: try readBytes(subject.storage, at: firstLeaf + 2 + 9 * 4, count: 9))
+        var below = try place(leaf)
+        for _ in 0..<chain.branches {
+            var node = zeros(tree.countsOffset + 128)
+            node[0] = 1
+            node[1] = 1
+            node.replaceSubrange(2..<11, with: slotBytes(Slot(value: below, tag: .index)))
+            node.replaceSubrange(tree.countsOffset..<(tree.countsOffset + 8), with: bigEndianBytes(1))
+            below = try place(node)
+        }
+        // The root: the leaf of five, then the chain.
+        var root = zeros(tree.countsOffset + 128)
+        root[0] = 1
+        root[1] = 2
+        root.replaceSubrange(2..<11, with: slotBytes(Slot(value: firstLeaf, tag: .index)))
+        root.replaceSubrange(11..<20, with: slotBytes(Slot(value: below, tag: .index)))
+        if tree == .sortedMap {
+            // the second child's separator: a short key after the five
+            root.replaceSubrange((146 + 9)..<(146 + 18), with: [0x07] + Array("k9".utf8) + zeros(6))
+        }
+        root.replaceSubrange(tree.countsOffset..<(tree.countsOffset + 8), with: bigEndianBytes(5))
+        root.replaceSubrange((tree.countsOffset + 8)..<(tree.countsOffset + 16), with: bigEndianBytes(1))
+        let rootPtr = try place(root)
+        try #require(next <= room + 8 + 100 * 418, "the room is too small for the nodes")
+        try writeBytes(subject.storage, bigEndianBytes(6) + bigEndianBytes(rootPtr), at: header)
+        let deep = try Database(
+            storage: subject.storage, hashSize: 20, hashID: nil, fileID: nil, random: FixedRandom([9]))
+
+        /// How many elements a walk gives, and the error that ends it.
+        func walked(_ start: (Cursor<ReadOnly>) throws(XitDBError) -> CollectionIterator) throws -> (Int, XitDBError?) {
+            let cursor = try #require(try HashMap(deep.rootCursor.readOnly).cursor(forHash: sha1(tree.rawValue).bytes))
+            var given = 0
+            do throws(XitDBError) {
+                var iterator = try start(cursor)
+                while try iterator.next() != nil { given += 1 }
+                return (given, nil)
+            } catch {
+                return (given, error)
+            }
+        }
+        let expected: (Int, XitDBError?) = chain.refused ? (5, .invalidBTreeNode) : (6, nil)
+        var walks: [(String, (Cursor<ReadOnly>) throws(XitDBError) -> CollectionIterator)] = []
+        switch tree {
+        case .linkedArrayList:
+            walks.append(
+                (
+                    "the plain walk",
+                    { (cursor: Cursor<ReadOnly>) throws(XitDBError) in try LinkedArrayList(cursor).iterator() }
+                ))
+            walks.append(
+                (
+                    "from index 0",
+                    { (cursor: Cursor<ReadOnly>) throws(XitDBError) in
+                        try LinkedArrayList(cursor).iterator(fromIndex: 0)
+                    }
+                ))
+        case .sortedMap:
+            walks.append(
+                (
+                    "the plain walk",
+                    { (cursor: Cursor<ReadOnly>) throws(XitDBError) in try SortedMap(cursor).iterator() }
+                ))
+            walks.append(
+                (
+                    "from index 0",
+                    { (cursor: Cursor<ReadOnly>) throws(XitDBError) in try SortedMap(cursor).iterator(fromIndex: 0) }
+                ))
+            walks.append(
+                (
+                    "from the first key",
+                    { (cursor: Cursor<ReadOnly>) throws(XitDBError) in try SortedMap(cursor).iterator(fromKey: "k1") }
+                ))
+        }
+        for (name, start) in walks {
+            let (given, error) = try walked(start)
+            #expect(given == expected.0, "\(name)")
+            #expect(error == expected.1, "\(name)")
+        }
+    }
+
     /// One node more, and every read, write and walk is refused with
     /// `invalidBTreeNode`: the 64th node is a branch. The same deeper
     /// still, and on every kind of storage.
