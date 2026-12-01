@@ -134,6 +134,38 @@ not finish.
 
 A ``Durability`` says how far a commit goes to reach the disk, ``Durability/full`` by default: see <doc:Transactions>.
 
+### A choice read from text
+
+A program often takes these choices from its configuration: an environment variable, a flag, a file. The four types a file
+storage is opened with, ``FileAccess``, ``Durability``, ``FileLock`` and ``FileReading``, each have their cases' names as raw
+values, so a word becomes a case, and a case a word, with nothing of the program's own between them:
+
+```swift
+// A server's way of reading its file, from its configuration.
+guard let reading = FileReading(rawValue: word) else { throw UnknownWord(word: word) }
+// The lock follows the way of reading: a map asks for the exclusive one.
+let lock: FileLock? = reading.isThroughAMap ? .exclusive : nil
+let storage = try BufferedFileStorage(
+    path: "main.db", access: .create, lock: lock, reading: reading)
+```
+
+The words are eleven, and they are kept: a case that is renamed keeps its word.
+
+| Type | Its words |
+|---|---|
+| ``FileAccess`` | `readWrite`, `create`, `truncate` |
+| ``Durability`` | `none`, `ordered`, `full` |
+| ``FileLock`` | `shared`, `exclusive` |
+| ``FileReading`` | `fileCalls`, `memoryMap`, `memoryMapReadAhead` |
+
+A word is matched as it is written, capitals included, and one that names no case gives `nil`. What a program reads and
+writes is the raw value, never what a case prints. `allCases` has a type's cases in the order declared, for a program's
+help text or for a test that runs each.
+
+No lock has no word. It is not a case: a storage is opened with `nil` for it. A program that reads its lock from text
+gives "no lock" a word of its own and looks for that word first. And `Durability(rawValue:)` gives an optional, beside
+which `.none` is the optional's own: write `Durability.none` in full where a level that may be missing is compared.
+
 ### Two format versions
 
 A file records the version of the format it was written in, ``DatabaseHeader/version``, and this package reads and writes

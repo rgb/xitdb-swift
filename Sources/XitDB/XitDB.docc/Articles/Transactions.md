@@ -157,6 +157,9 @@ let storage = try BufferedFileStorage(
     path: "cache.db", access: .create, durability: .none)
 ```
 
+A level that a program takes from its configuration is made from its word, `Durability(rawValue:)`: the three words are
+the levels' names (<doc:Storage>).
+
 | Level | The syncs | After a power loss | A small commit took |
 |---|---|---|---|
 | ``Durability/full`` (the default) | A barrier, then a full flush of the drive | A commit that returned is there | about 4.1 ms |

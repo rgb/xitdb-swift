@@ -118,6 +118,47 @@ import XitDBHashing
         #expect(try list.count == 3)
     }
 
+    /// A word of a program's configuration that names no case.
+    private struct UnknownWord: Error, Equatable {
+        let word: String
+    }
+
+    /// The storage a server opens with its way of reading named by a word.
+    private static func storage(readingNamed word: String, in scratch: ScratchDirectory) throws -> BufferedFileStorage {
+        // A server's way of reading its file, from its configuration.
+        guard let reading = FileReading(rawValue: word) else { throw UnknownWord(word: word) }
+        // The lock follows the way of reading: a map asks for the exclusive one.
+        let lock: FileLock? = reading.isThroughAMap ? .exclusive : nil
+        let storage = try BufferedFileStorage(
+            path: scratch.path("main.db"), access: .create, lock: lock, reading: reading)
+        return storage
+    }
+
+    @Test func aChoiceReadFromText() throws {
+        for word in ["fileCalls", "memoryMap", "memoryMapReadAhead"] {
+            let scratch = ScratchDirectory()
+            defer { scratch.remove() }
+            let storage = try Self.storage(readingNamed: word, in: scratch)
+            #expect(storage.requestedReading.rawValue == word)
+            // A scratch folder is on this machine's own volume, which is mapped.
+            #expect(storage.isMemoryMapped == (word != "fileCalls"))
+        }
+        // A word that names no case is refused, as it was written.
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+        #expect(throws: UnknownWord(word: "MemoryMap")) { _ = try Self.storage(readingNamed: "MemoryMap", in: scratch) }
+        #expect(!scratch.has("main.db"))
+
+        // The eleven words, as the page's table has them.
+        #expect(FileAccess.allCases.map(\.rawValue) == ["readWrite", "create", "truncate"])
+        #expect(Durability.allCases.map(\.rawValue) == ["none", "ordered", "full"])
+        #expect(FileLock.allCases.map(\.rawValue) == ["shared", "exclusive"])
+        #expect(FileReading.allCases.map(\.rawValue) == ["fileCalls", "memoryMap", "memoryMapReadAhead"])
+        // No lock has no word, and a level that may be missing is compared with its type written.
+        #expect(FileLock(rawValue: "none") == nil)
+        #expect(Durability(rawValue: "none") == Durability.none)
+    }
+
     @Test func aReaderThatKeepsItsStorage() throws {
         let scratch = ScratchDirectory()
         defer { scratch.remove() }

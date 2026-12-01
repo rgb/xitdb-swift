@@ -810,8 +810,9 @@ extension Database {
     /// the root header.
     ///
     /// The cursor is read-write, as in the original. A reader opens a
-    /// ``ReadOnlyFileStorage`` and a ``ReadOnlyDatabase`` over it, whose
-    /// root cursor is read-only, so that a wrong write does not compile.
+    /// ``ReadOnlyDatabase``, by its file's path or over a
+    /// ``ReadOnlyFileStorage`` of its own, whose root cursor is
+    /// read-only, so that a wrong write does not compile.
     /// Code that reads through a ``Database`` wraps ``Cursor/readOnly`` in
     /// the read-only collections, or gives the cursor to their read-only
     /// inits. Two processes on one file use the file's lock: a reader that

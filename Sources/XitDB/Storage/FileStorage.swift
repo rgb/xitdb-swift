@@ -2,20 +2,25 @@
 ///
 /// A file that is only to be read is opened as a ``ReadOnlyFileStorage``,
 /// a type of its own that has no way to write.
-public enum FileAccess: Sendable {
+///
+/// The raw value of a case is its name, the word a configuration holds for
+/// it: `FileAccess(rawValue: "create")` is ``create``, and a word that
+/// names no case gives `nil`. The three words are kept: a case that is
+/// renamed keeps its word. `allCases` has the cases in the order declared.
+public enum FileAccess: String, Sendable, CaseIterable {
     /// Open an existing file for reading and writing.
-    case readWrite
+    case readWrite = "readWrite"
 
     /// Open a file for reading and writing, creating it if it does not
     /// exist.
-    case create
+    case create = "create"
 
     /// Open a file for reading and writing, creating it if it does not exist
     /// and emptying it if it does.
     ///
     /// When a lock is asked for as well, the file is emptied only once the
     /// lock is held.
-    case truncate
+    case truncate = "truncate"
 }
 
 /// How far a file storage goes to put a commit on the disk.
@@ -45,27 +50,36 @@ public enum FileAccess: Sendable {
 /// on that system. On Linux `fsync` waits for the drive to flush, so both
 /// levels there give what ``full`` gives on Apple platforms, and cost as
 /// much. ``none`` makes no call anywhere.
-public enum Durability: Sendable {
+///
+/// The raw value of a case is its name, the word a configuration holds for
+/// it: `Durability(rawValue: "ordered")` is ``ordered``, and a word that
+/// names no case gives `nil`. The three words are kept: a case that is
+/// renamed keeps its word. `allCases` has the cases in the order declared,
+/// from the least kept to the most. The initialiser gives an optional, and
+/// `.none` beside an optional is the optional's own: write
+/// `Durability.none` in full where a level that may be missing is
+/// compared.
+public enum Durability: String, Sendable, CaseIterable {
     /// Never sync.
     ///
     /// After a power loss or a system crash the file may hold anything,
     /// including a database that cannot be opened. A crash of the process
     /// alone loses nothing that was committed.
-    case none
+    case none = "none"
 
     /// Keep writes in order, without waiting for the drive to flush.
     ///
     /// After a power loss the latest commits may be missing, and a root
     /// header whose write the power loss tore has to be recovered with
     /// ``Database/recover(_:ignoringRootHeader:)`` before the database opens.
-    case ordered
+    case ordered = "ordered"
 
     /// Keep writes in order, and have the drive flush before a commit
     /// returns.
     ///
     /// A commit that has returned is on stable storage. This is the slowest
     /// level and the default.
-    case full
+    case full = "full"
 }
 
 /// An advisory lock that a file storage takes on its file when it opens it
@@ -75,7 +89,16 @@ public enum Durability: Sendable {
 /// too. The lock is never waited for. If it cannot be had at once, opening
 /// the storage fails with ``XitDBError/storageFailure(errno:)`` carrying
 /// `EWOULDBLOCK`.
-public enum FileLock: Sendable {
+///
+/// The raw value of a case is its name, the word a configuration holds for
+/// it: `FileLock(rawValue: "exclusive")` is ``exclusive``, and a word that
+/// names no case gives `nil`. The two words are kept: a case that is
+/// renamed keeps its word. No lock is not a case: a storage is opened with
+/// `nil` for it, which has no word, so a program that reads its lock from
+/// text gives "no lock" a word of its own and looks for that word first.
+/// `allCases` has the two locks, in the order declared, and not the lack
+/// of one.
+public enum FileLock: String, Sendable, CaseIterable {
     /// Any number of openers may hold a shared lock at once, as long as none
     /// holds an exclusive one. For readers.
     ///
@@ -85,11 +108,11 @@ public enum FileLock: Sendable {
     /// writer that waits for its lock, as the writer in the original's
     /// README does, stands still. A reader reads a consistent state without
     /// a lock, so take this one only to keep the writer out.
-    case shared
+    case shared = "shared"
 
     /// Only one opener may hold an exclusive lock, and no shared lock may be
     /// held with it. For the writer.
-    case exclusive
+    case exclusive = "exclusive"
 }
 
 /// How a file storage reads its file.
@@ -113,20 +136,27 @@ public enum FileLock: Sendable {
 /// beside it. ``memoryMapReadAhead`` leaves the system to read ahead:
 /// right for a database that fits in memory and is walked, and wrong for
 /// one that does not fit.
-public enum FileReading: Sendable, Hashable {
+///
+/// The raw value of a case is its name, the word a configuration holds for
+/// it: `FileReading(rawValue: "memoryMap")` is ``memoryMap``, and a word
+/// that names no case gives `nil`. The three words are kept: a case that
+/// is renamed keeps its word. It is the raw value that a program reads and
+/// writes, never what a case prints. `allCases` has the cases in the order
+/// declared.
+public enum FileReading: String, Sendable, Hashable, CaseIterable {
     /// By file calls: every read is a system call. The default, and the
     /// way that asks nothing of the file or of its volume.
-    case fileCalls
+    case fileCalls = "fileCalls"
 
     /// Through a memory map that the system is told is read in no order:
     /// a read is a copy from memory that the system keeps for the file.
     /// The map to take unless the database is known to fit in memory and
     /// to be read in file order.
-    case memoryMap
+    case memoryMap = "memoryMap"
 
     /// Through a memory map that is left to the system's own reading
     /// ahead, with nothing told to the system.
-    case memoryMapReadAhead
+    case memoryMapReadAhead = "memoryMapReadAhead"
 
     /// Whether the file is to be read through a memory map: `true` for
     /// ``memoryMap`` and for ``memoryMapReadAhead``, `false` for

@@ -20,6 +20,9 @@ let storage = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMap)
 let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
 ```
 
+A program that takes the choice from its configuration turns the word into the case with `FileReading(rawValue:)`: the
+three words are the cases' names (<doc:Storage>).
+
 ``ReadOnlyFileStorage/requestedReading`` is what was asked, and ``ReadOnlyFileStorage/isMemoryMapped`` what is so: the
 storage's to say, which is why this reader keeps its storage where one that reads and goes opens its database by the
 path (<doc:Storage>). A
@@ -90,7 +93,7 @@ compacted cold into a new file, took 2.39 s through `.memoryMap` and as long thr
 s by file calls (Mac); 0.96 s, 0.89 and 2.16 (container). Before this release's last change, on the runner and with no
 second mapping, the map read in no order took 10.9 s, against 8.9 by file calls and 4.9 through the map that reads
 ahead. A compaction of a ``SnapshotDatabase`` has no second mapping: it reads through the snapshot's map, as that map
-was told, and pays the price, so a server compacts a snapshot of a storage of its own opened with `.memoryMapReadAhead`,
+was told, and pays the price, so a server compacts a snapshot of a reader of its own opened with `.memoryMapReadAhead`,
 as <doc:Compaction> shows.
 
 Pages read through a map count in the process's resident size, as `ps` and Linux report it, and not in the memory
