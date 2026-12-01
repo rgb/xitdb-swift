@@ -392,6 +392,53 @@ private struct RolledBack: Error {}
         #expect(counts.reads == reads, "and from then on it is read through the map")
     }
 
+    /// A cut asked of a storage that only reads is refused by the system,
+    /// and the storage's limit is where it was: a cut that is made lowers
+    /// the limit first, and one that is refused has lowered nothing, so
+    /// what the commit holds goes on being read through the map and not by
+    /// a file call.
+    @Test(arguments: maps)
+    func aRefusedCutLeavesAReadersLimit(reading: FileReading) throws {
+        let directory = try TemporaryDirectory()
+        let page = Self.page
+        let writerStorage = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let writer = try Database(creating: writerStorage, hashSize: 20)
+        try writer.withTransaction { root in
+            try HashMap<ReadWrite>(root).put(.bytes(Self.pattern(3 * page)), forHash: hashInt("first"))
+        }
+        let committed = try writer.committedSize
+        try #require(committed > UInt64(3 * page))
+        let onDisk = try directory.contents()
+
+        let counts = CallCounts()
+        var calls = FileCalls()
+        calls.read = {
+            (descriptor: Int32, buffer: inout MutableSpan<UInt8>, range: Range<Int>, offset: UInt64)
+                throws(XitDBError) -> Int in
+            counts.reads += 1
+            return try Platform.readFile(descriptor, into: &buffer, range: range, at: offset)
+        }
+        let file = try readThroughTheMap(
+            try FileStorage(
+                openedToBeReadAt: directory.path(), durability: .none, lock: .shared, reading: reading,
+                segmentSize: page, calls: calls), at: directory.path())
+        let reader = try Database(opening: file, hashSize: 20)
+        #expect(try reader.committedSize == committed)
+        #expect(file.mappedLimit == committed)
+        #expect(try readBytes(file, at: UInt64(page), count: 2 * page) == Array(onDisk[page..<(3 * page)]))
+        let reads = counts.reads
+
+        for length: UInt64 in [0, 100, UInt64(page), committed - 1, committed] {
+            #expect(throws: XitDBError.storageFailure(errno: EINVAL), "to \(length)") { try file.truncate(to: length) }
+            #expect(file.mappedLimit == committed, "to \(length)")
+            #expect(
+                try readBytes(file, at: UInt64(page), count: 2 * page) == Array(onDisk[page..<(3 * page)]),
+                "to \(length)")
+            #expect(counts.reads == reads, "after a cut to \(length) was refused, a file call read what the map holds")
+        }
+        #expect(try directory.contents() == onDisk)
+    }
+
     /// A write below the end, in place, leaves the limit where it was: what
     /// lies after it is still read through the map, and what was written
     /// is what the map gives.
