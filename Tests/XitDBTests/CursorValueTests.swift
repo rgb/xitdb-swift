@@ -202,10 +202,11 @@ import Testing
         #expect(Array(buffer[..<3000]) == Self.longValue)
     }
 
-    /// A slot set to nothing reads as no bytes, into a buffer too. Zig's
-    /// read into a buffer reports the end of the stream there, while its
-    /// allocating read gives no bytes; the port gives no bytes in both
-    /// (finding 8 of the director's list of Zig behaviours to correct).
+    /// A slot set to nothing reads as no bytes, into a buffer too, as the
+    /// original reads it since `88c63db`. Until then Zig's read into a
+    /// buffer reported the end of the stream there, while its allocating
+    /// read gave no bytes (finding 8 of the director's list of Zig
+    /// behaviours to correct, which the original has since corrected).
     @Test func anEmptySlotReadsAsNoBytes() throws {
         let database = try makeDatabase()
         try put(database, "none", .slot(nil))

@@ -48,8 +48,8 @@ these two are the places where the port's files match byte for byte that branch'
 - **``Cursor/writeIfEmpty(_:)``.** The original goes by the cursor's copy of the slot, so it can overwrite a value written since
   through another cursor. The port goes by the slot as it is now: it writes when the slot is empty, or set to nothing while the
   cursor's own copy is empty, as the cursor of an element just appended has, and it keeps any value.
-- **A slot that belongs to a tree, written as a value.** In the original that builds a tree it cannot read, or panics at a hash size
-  of 64. The port refuses it with ``XitDBError/structuralSlot``.
+- **A slot that belongs to a tree, written as a value.** In the original that builds a tree it cannot read. The port refuses it
+  with ``XitDBError/structuralSlot``.
 - **A sorted map's key.** The original lets a key be overwritten through the key cursor of an entry, which leaves the map out of
   order. In the port an ``Entry`` is read-only, and the engine refuses the write as well.
 - **Compacting an array list at the root whose last element is empty**: a list with no elements, or one whose last element
@@ -65,36 +65,28 @@ these two are the places where the port's files match byte for byte that branch'
   crash the original: a remove of a key that is there, from a sorted map or set whose size says it is empty or from a counted
   hash map or set whose count does, panics when it makes the size or the count one smaller. Its reads by position refuse a place
   the tree does not have with `InvalidBTreeNode`, as the port's do, and since `274418f` so do its writes by position and its
-  iterators started at an index. The port throws an error wherever a read or a write is led where the tree has nothing, and
-  never traps, and the two removes are ``XitDBError/invalidBTreeNode`` and ``XitDBError/invalidCount``: see <doc:Errors>. Within
-  what a read is held to (below), it otherwise reads such a tree as the original does, by its size and counts as they are, and
-  one read differs even so: **an iterator started at a key whose place is past the size**, in a tree that holds more than its
-  size says, runs on to the tree's end in the original. The port gives nothing.
+  iterators started at an index; since `88c63db` its lookups and its writes refuse the same way a tree more than 64 nodes deep
+  and a branch with no children, as the port's do. The port throws an error wherever a read or a write is led where the tree
+  has nothing, and never traps, and the two removes are ``XitDBError/invalidBTreeNode`` and ``XitDBError/invalidCount``: see
+  <doc:Errors>. Within what a read is held to (below), it otherwise reads such a tree as the original does, by its size and
+  counts as they are, and two reads differ even so. **An iterator started at a key whose place is past the size**, in a tree
+  that holds more than its size says, runs on to the tree's end in the original. The port gives nothing. And **an iterator
+  over a tree more than 64 nodes deep** ends with `Overflow` in the original, when its stack is full, where the port's ends
+  with ``XitDBError/invalidBTreeNode``, as its lookups and its writes do.
 
-- **The key and value slots of a hashed entry** are read without checking their tags in the original. The port checks them.
-- **With 64-byte hashes**, the original's depth counter overflows at 64 levels. The port goes as deep as the hash allows, and then
-  throws ``XitDBError/keyOffsetExceeded``.
 - **Hashes longer than 8,191 bytes** cannot be named in the original, which takes a hash as an integer type as wide as the hash,
   and Zig's integer types stop at 65,535 bits. The port creates and opens databases with hashes of up to 65,535 bytes, and no
   program built on the original can open one whose hashes are longer than 8,191: see <doc:Hashing>.
-- **A slot set to nothing, read as bytes**, gives an empty value from one of the original's calls and `EndOfStream` from the other.
-  The port gives no bytes from both.
 - **A slot set to nothing, streamed,** gives `UnexpectedTag` in the original. The port gives an empty stream.
-- **A short value, streamed,** fails in the original with `ExpectedSlotPosition` when its cursor has no position in the file:
-  a key reached by a raw path to it, or a set's key in the pair that `getKeyValuePair` gives on a sorted map made over the set,
-  read-only or writable. Otherwise the original takes the length from the cursor and the bytes from the slot's position in the
-  file, so once the slot has been overwritten it streams other bytes. The port reads the cursor's own slot, as every other
-  read does.
 - **An array list's iterator after a slice** can give an element past the end of the list in the original, where an element
   appended and never written before 0.3.0, or by the original before `89da8e7`, lies inside the list's size. The port's stops
   at the list's size, agreeing with a lookup. For elements appended since, the two agree.
-- **A gap left by a write past the end** reads as an error in the original's buffered file until it is flushed, and as zeros
-  everywhere else. The port reads zeros on every storage.
 - **Setting a storage's length larger** is refused in memory and allowed for a file in the original. The port's
   ``WritableStorage/truncate(to:)`` only shortens, on every storage.
 - **A read-only file** fails at the first write in the original's plain file kind, and only at the commit in its buffered kind.
   In the port a write through a file opened to be read does not compile (see the differences that are only the API, below);
   the engine underneath, which the conformance suite holds to the original's behaviour on such a file, fails at once on both.
+  A request to shorten such a file is refused by both: until `88c63db` the original took it and did nothing.
 - **Parts of a path after a remove** are ignored by the original. The port's path API refuses them, and since that API is internal,
   only the package's own code can meet this.
 - **The original syncs after every write outside a transaction**, including ones that commit nothing. The port syncs after a
@@ -105,7 +97,8 @@ these two are the places where the port's files match byte for byte that branch'
 ### What a read is held to that the original's is not
 
 The port holds four things a read takes from a file to what the file can be, so that no file leads a read outside the file's
-data, or into a walk without end. The original holds none of them; it bounds its reads by depth, as the port does too.
+data, or into a walk without end. The original holds none of them; it bounds its reads by depth, a tree's since `88c63db`,
+as the port does too.
 
 - **A size the file has no room for** is refused by every read of the collection that takes it, with
   ``XitDBError/invalidCount``: an array list's or a sorted map's or set's, at nine bytes for each element, and a counted hash
@@ -143,8 +136,9 @@ as it is, with no error, and what is answered from it can be wrong.
   when it cannot be, opening fails with ``XitDBError/storageFailure(errno:)`` carrying `EWOULDBLOCK`. Both are `flock` locks, so
   each side's keeps out the other's, and a reader's ``FileLock/shared`` lock stands the README's writer still while it is held:
   see <doc:Storage>.
-- **A full copy onto a file goes into a new file.** The original makes a sync at 0 in the replica's file: it empties the file
-  first, so a copy that fails leaves a database without a first commit. The port's file storages write the copy into a new file
+- **A full copy onto a file goes into a new file.** The original makes a sync at 0 in the replica's file: once the bytes
+  offered begin with a database's header and are no fewer than the smallest database has, it empties the file, so a copy that
+  fails after that leaves a database without a first commit. The port's file storages write the copy into a new file
   beside the old one, which takes the old one's name only once it is whole, so a copy that fails leaves the replica's database
   as it was, and a reader that has the old file open goes on reading it. In memory and in a storage of your own the port copies
   in place, as the original does, and the three conformance scripts on a copy cut short run in memory, since they go by what a
@@ -170,8 +164,8 @@ where the Go, Java and TypeScript ports chose otherwise for their keys:
   member, as the original's set `put` does.
 - **A number says its kind**, as the original's `.uint`, `.int` and `.float` do: `UInt64`, `Int64` or `Double`. `Int` is
   not a value, so an integer whose kind is not said does not compile.
-- **A slot set to nothing reads as no bytes**, as the original's `readBytesAlloc` reads it, and a number read from it is
-  refused, as the original's `readUint` refuses any tag but its own.
+- **A slot set to nothing reads as no bytes**, as the original's `readBytes` and `readBytesAlloc` read it, and a number read
+  from it is refused, as the original's `readUint` refuses any tag but its own.
 
 And these of the original's ways stay as they are, hazards included:
 

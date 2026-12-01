@@ -67,8 +67,9 @@ import Testing
 
     /// The window can start beyond the end of the file. The bytes between do
     /// not exist anywhere yet. They read as the zeros they will be once the
-    /// window is flushed. Zig reports the end of the stream for such a read;
-    /// this is the one place where this storage deliberately differs.
+    /// window is flushed. Until `88c63db` Zig reported the end of the stream
+    /// for such a read, and this was the one place where this storage
+    /// deliberately differed; since then Zig reads the zeros too.
     @Test func theGapBeforeAWindowBeyondTheEndReadsAsZeros() throws {
         try writeBytes(storage, [1, 2, 3], at: 0)
         try writeBytes(storage, [7, 8], at: 6)

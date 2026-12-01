@@ -48,9 +48,10 @@ extension DatabaseReader {
 
     /// Reads the byte array a slot holds into `buffer`.
     ///
-    /// An empty slot reads as no bytes, whatever the buffer's size. Zig
-    /// reports the end of the stream there unless the buffer is empty, while
-    /// its allocating read gives no bytes; here both give no bytes.
+    /// An empty slot reads as no bytes, whatever the buffer's size, as the
+    /// allocating read gives no bytes. (Until `88c63db` Zig reported the
+    /// end of the stream there unless the buffer was empty; since then its
+    /// two reads agree, as these two always did.)
     ///
     /// - Returns: The number of bytes read and the value's format tag.
     /// - Throws: `streamTooLong` if the value does not fit in `buffer`,

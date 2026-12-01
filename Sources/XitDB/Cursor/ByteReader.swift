@@ -168,9 +168,10 @@ extension Cursor {
                 database: engine, transaction: isRoot ? 0 : transaction, startPosition: start, size: size)
         case .shortBytes:
             // The value is in the slot, so it is read from there, whether
-            // or not the slot has a position. Zig reads it from the slot's
-            // position in the file, which fails for a slot without one and
-            // gives other bytes once the slot has been overwritten.
+            // or not the slot has a position, as Zig reads it since
+            // `88c63db`. (Until then Zig read it from the slot's position
+            // in the file, which failed for a slot without one and gave
+            // other bytes once the slot had been overwritten.)
             return ByteReader(
                 database: engine,
                 transaction: isRoot ? 0 : transaction,

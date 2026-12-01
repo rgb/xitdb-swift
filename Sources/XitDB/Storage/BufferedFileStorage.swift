@@ -196,7 +196,8 @@ public final class BufferedFileStorage: WritableStorage {
             // The file ended. If the window starts beyond the end of the file
             // and holds bytes, the storage goes on: the gap up to the window
             // will be zeros once the window is flushed, so it reads as zeros
-            // now. Zig reports the end of the stream here.
+            // now, as in Zig since `88c63db`, which reported the end of the
+            // stream here until then.
             guard unsafe position < memoryPosition && memory.count > 0 else { break }
             for index in (destination + read)..<(destination + wanted) {
                 buffer[index] = 0

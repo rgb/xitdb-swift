@@ -418,11 +418,12 @@ import Testing
     /// A short key of a sorted set, reached through a sorted map made over
     /// the set, read-only and then writable, by `entry(forKey:)` and
     /// `entry(at:)`. The original gives the key's cursor no position by
-    /// this route and cannot stream it, at `89da8e7` as before (finding 9;
-    /// its `71ee0cf` gave a position only to the key of a set's own entry).
-    /// The port streams a short value from the cursor's own slot wherever
-    /// the cursor came from, so the key reads with a reader here as it does
-    /// through the set.
+    /// this route and could not stream it, at `89da8e7` as before (finding
+    /// 9; its `71ee0cf` gave a position only to the key of a set's own
+    /// entry). The port streams a short value from the cursor's own slot
+    /// wherever the cursor came from, so the key reads with a reader here
+    /// as it does through the set; and since `88c63db` so does the
+    /// original.
     @Test(arguments: storageKinds)
     func aSetsShortKeyStreamsThroughAMapOverTheSet(kind: StorageKind) throws {
         let subject = try StorageUnderTest(kind)

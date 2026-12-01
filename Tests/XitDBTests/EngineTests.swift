@@ -559,10 +559,11 @@ import Testing
     }
 
     /// A hash trie works to the full depth its hash allows: 128 levels for
-    /// a hash of sixty-four bytes. Zig counts the depth in a byte that it
-    /// multiplies by four, which overflows at level 64 (finding 7 of the
-    /// director's list of Zig behaviours to correct), so two keys that share
-    /// their low 256 bits crash it. Here they are stored, read and removed.
+    /// a hash of sixty-four bytes. Until `88c63db` Zig counted the depth in
+    /// a byte that it multiplied by four, which overflowed at level 64
+    /// (finding 7 of the director's list of Zig behaviours to correct), so
+    /// two keys that share their low 256 bits crashed it; since then it
+    /// counts in sixteen bits. Here they are stored, read and removed.
     @Test(arguments: StorageKind.allCases)
     func aTrieOfSixtyFourByteHashesGoesToItsFullDepth(kind: StorageKind) throws {
         let subject = try StorageUnderTest(kind)
