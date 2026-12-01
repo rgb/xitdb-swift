@@ -287,9 +287,12 @@ extension Database {
     /// database as it was.
     ///
     /// - Throws: ``XitDBError/invalidRange`` for a `start` that is neither
-    ///   0 nor the committed size, and at 0 for a `count` too small to hold
-    ///   a database header, or the headers of the version the incoming
-    ///   header names, each of which changes nothing;
+    ///   0 nor the committed size, for a `start` and a `count` whose end no
+    ///   position can be, and at 0 for a `count` too small to hold a
+    ///   database: its header, or the headers and one trailer of the
+    ///   version the incoming header names, 57 bytes in version 2 and 62 in
+    ///   version 1. Each of these is refused before anything is touched,
+    ///   and before the source is read beyond the header;
     ///   ``XitDBError/endOfStream`` if the source runs out before `count`
     ///   bytes, or claims to have given more than its buffer holds;
     ///   ``XitDBError/invalidDatabase`` if the bytes do not end with a
@@ -318,6 +321,9 @@ extension Database {
     private func applyStreamed<Source: ByteSource>(at start: UInt64, from source: inout Source, count: UInt64)
         throws(XitDBError)
     {
+        // A range whose end is past every position is no range, and is
+        // refused before anything is touched, as the original refuses it.
+        if start.addingReportingOverflow(count).overflow { throw .invalidRange }
         var position = start
         var remaining = count
         if start == 0 {
@@ -327,7 +333,10 @@ extension Database {
             let headerBytes = try take(Int(DatabaseHeader.byteCount), from: &source)
             let incoming = try incomingHeader(headerBytes.span)
             position = incoming.dataStart
-            if count < position { throw .invalidRange }
+            // The smallest database is its headers and one trailer: fewer
+            // bytes are no copy of one, and are refused here, before this
+            // database is emptied for them.
+            if count < incoming.minimumFileSize { throw .invalidRange }
             try beginFullCopy(of: incoming, headerBytes: headerBytes.span)
             // The root header that came with the bytes isn't needed.
             _ = try take(Int(position - DatabaseHeader.byteCount), from: &source)
@@ -401,6 +410,9 @@ extension Database {
     /// What ``applyReplicated(at:bytes:)`` does, without what it does about
     /// a failure.
     private func applyArray(at start: UInt64, bytes: [UInt8]) throws(XitDBError) {
+        // As for a source: a range whose end no position can be is refused
+        // before anything is touched.
+        if start.addingReportingOverflow(UInt64(bytes.count)).overflow { throw .invalidRange }
         var position = start
         var first = 0
         if start == 0 {
@@ -410,7 +422,8 @@ extension Database {
             if bytes.count < headerSize { throw .invalidRange }
             let incoming = try incomingHeader(bytes.span.extracting(0..<headerSize))
             position = incoming.dataStart
-            if UInt64(bytes.count) < position { throw .invalidRange }
+            // Fewer bytes than the smallest database are no copy of one.
+            if UInt64(bytes.count) < incoming.minimumFileSize { throw .invalidRange }
             try beginFullCopy(of: incoming, headerBytes: bytes.span.extracting(0..<headerSize))
             // The root header that came with the bytes isn't needed.
             first = Int(position)

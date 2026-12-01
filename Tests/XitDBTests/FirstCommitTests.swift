@@ -560,8 +560,12 @@ import Testing
     /// The source's header is read and checked before the replica is
     /// touched: a count too small for a header, a source that ends or
     /// throws inside it, bytes that are no database or one of another hash
-    /// size, and a count too small for the headers of the version the
-    /// incoming header names each leave the replica exactly as it was.
+    /// size, and a count too small for the smallest database of the
+    /// version the incoming header names, its headers and one trailer,
+    /// each leave the replica exactly as it was. The last is the
+    /// original's rule since `88c63db`: before it, and here until then, a
+    /// count from the headers up was taken, the replica emptied for it,
+    /// and the copy failed on its trailer.
     @Test(arguments: StorageKind.allCases, FormatVersion.allCases)
     func bytesThatAreNoDatabaseLeaveTheReplicaAsItWas(kind: StorageKind, version: FormatVersion) throws {
         let (_, source) = try Self.makeSource(version)
@@ -593,7 +597,13 @@ import Testing
             ("another hash size", otherHashSize, .invalidHashSize),
             ("the database header alone", Array(whole[..<20]), .invalidRange),
             ("a byte short of the headers", Array(whole[..<(data - 1)]), .invalidRange),
+            ("the headers and nothing else", Array(whole[..<data]), .invalidRange),
+            ("the headers and a byte", Array(whole[..<(data + 1)]), .invalidRange),
+            ("a byte short of the smallest database", Array(whole[..<(data + 24)]), .invalidRange),
         ]
+        // The smallest database is the headers and one trailer of 25 bytes.
+        #expect(source.header.minimumFileSize == UInt64(data + 25))
+        #expect(data + 25 == (version == .one ? 62 : 57))
         func expectUntouched(_ comment: Comment) throws {
             #expect(try FormatVersionTests.stored(subject) == before, comment)
             #expect(replica.header == headerBefore, comment)
@@ -676,8 +686,13 @@ import Testing
                 }
             ),
             (
-                "the headers and nothing else", .invalidDatabase, data,
-                { replica in try replica.applyReplicated(at: 0, bytes: Array(whole[..<data])) }
+                "the smallest count that is taken, ending in a trailer that does not verify", .invalidDatabase,
+                data + 25,
+                { replica in
+                    var smallest = Array(whole[..<(data + 25)])
+                    smallest[data + 24] ^= 1
+                    try replica.applyReplicated(at: 0, bytes: smallest)
+                }
             ),
             (
                 "a trailer of another file", .invalidDatabase, whole.count,

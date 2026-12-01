@@ -140,8 +140,9 @@ public enum XitDBError: Error, Sendable {
 
     /// A range of committed bytes is not one that can be read or applied: it
     /// is past the committed size, starts inside the root header, is a
-    /// replica's start that is neither 0 nor its size, or is a sync from 0 of
-    /// fewer bytes than the headers.
+    /// replica's start that is neither 0 nor its size, ends past the largest
+    /// position there is, or is a sync from 0 of fewer bytes than the
+    /// smallest database has, which is its headers and one trailer.
     case invalidRange
 
     /// A length is larger than the data it applies to: cutting a storage to

@@ -22,6 +22,16 @@ struct CollectingSink: ByteSink {
 /// `readCommitted` has two paths, the streaming one for any sink and the
 /// one-copy one for an array, and every read here goes through both, which
 /// must agree.
+/// A source that has no bytes and counts how often it is asked for some.
+private struct AskedSource: ByteSource {
+    var asked = 0
+
+    mutating func read(into buffer: inout MutableSpan<UInt8>) -> Int {
+        asked += 1
+        return 0
+    }
+}
+
 @Suite struct ReplicationEdgeTests {
     /// Where the committed data starts in the databases made here, which
     /// are created and so are version 2: the end of the root header, and
@@ -226,6 +236,28 @@ struct CollectingSink: ByteSink {
         for start in [UInt64(1), Self.dataStart, Self.newSize - 1, Self.newSize + 1, committed, UInt64.max] {
             #expect(throws: XitDBError.invalidRange) { try replica.applyReplicated(at: start, bytes: tail) }
         }
+        #expect(try replicaSubject.storage.length == Self.newSize)
+
+        // a start and a count whose end no position can be is no range: it
+        // is refused before anything is touched and before the source is
+        // asked for a byte, as the original refuses it since `88c63db`
+        // (until then the port took the count and wrote what came past the
+        // committed size, until the source ran out)
+        var unasked = AskedSource()
+        for count in [UInt64.max - Self.newSize + 1, UInt64.max] {
+            #expect(throws: XitDBError.invalidRange) {
+                try replica.applyReplicated(at: Self.newSize, from: &unasked, count: count)
+            }
+        }
+        #expect(unasked.asked == 0)
+        #expect(try replicaSubject.storage.length == Self.newSize)
+        #expect(try replica.committedSize == Self.newSize)
+        // the largest count whose end is a position is a range: the source
+        // is asked, and its ending short is what fails
+        #expect(throws: XitDBError.endOfStream) {
+            try replica.applyReplicated(at: Self.newSize, from: &unasked, count: UInt64.max - Self.newSize)
+        }
+        #expect(unasked.asked == 1)
         #expect(try replicaSubject.storage.length == Self.newSize)
 
         // a count larger than the source gives: the ten bytes that came are

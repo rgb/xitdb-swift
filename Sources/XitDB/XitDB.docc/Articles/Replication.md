@@ -138,9 +138,10 @@ var half = ArrayByteSource(Array(bytes[..<(bytes.count / 2)]))
 ```
 
 A sync at 0 is different. It reads and checks the incoming database header before it touches the replica, so a count too
-small for the headers, bytes that do not start with a database header, a format version this package does not read, another
-hash size, and a source that ends or throws within those first 20 bytes leave the replica as it was. What a copy that fails
-after that leaves depends on where the replica is.
+small for a database, which is its headers and one trailer (57 bytes in version 2, 62 in version 1), bytes that do not
+start with a database header, a format version this package does not read, another hash size, and a source that ends or
+throws within those first 20 bytes leave the replica as it was. So does a start and a count whose end no position can
+be, at 0 or anywhere. What a copy that fails after that leaves depends on where the replica is.
 
 On a file, a ``FileStorage`` or a ``BufferedFileStorage``, the copy is written into a new file beside the replica's, named
 after it with `.incoming` added, and the new file is given the replica's name only when the copy's committed size has been
