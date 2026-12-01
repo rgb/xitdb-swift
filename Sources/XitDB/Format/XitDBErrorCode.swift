@@ -153,6 +153,9 @@ extension XitDBError {
         /// The code of ``XitDBError/storageClosed``.
         case storageClosed
 
+        /// The code of ``XitDBError/overflow``.
+        case overflow
+
         /// Whose an error of this code is: the heading it has in
         /// <doc:Errors>.
         ///
@@ -177,7 +180,7 @@ extension XitDBError {
                 .targetNotEmpty, .emptyLastMoment, .storageNotEmpty, .streamTooLong, .unexpectedWriterPosition,
                 .pathPartMustBeAtEnd, .notImplemented, .staleCursor, .immutableBytes, .byteWriterOpen,
                 .snapshotOverwritten, .memoryMapNeedsLock, .subCollectionSnapshot, .structuralSlot,
-                .poisonedTransaction, .noKeyHashing, .invalidUTF8, .storageClosed:
+                .poisonedTransaction, .noKeyHashing, .invalidUTF8, .storageClosed, .overflow:
                 .program
             case .invalidDatabase, .invalidVersion, .truncatedDatabase, .invalidEnumTag, .invalidBTreeNode,
                 .invalidBTreeNodeKind, .keyOffsetExceeded, .maxShiftExceeded, .endOfStream, .invalidCount,
@@ -229,6 +232,7 @@ extension XitDBError {
             case .unexpectedWriterPosition: "UnexpectedWriterPosition"
             case .pathPartMustBeAtEnd: "PathPartMustBeAtEnd"
             case .notImplemented: "NotImplemented"
+            case .overflow: "Overflow"
             case .indexOutOfRange, .emptyLastMoment, .storageNotEmpty, .storageFailure, .callerError, .invalidCount,
                 .staleCursor, .immutableBytes, .byteWriterOpen, .snapshotOverwritten, .memoryMapNeedsLock,
                 .subCollectionSnapshot, .structuralSlot, .poisonedTransaction, .noKeyHashing, .invalidUTF8,
@@ -286,6 +290,7 @@ extension XitDBError {
         case .invalidUTF8: .invalidUTF8
         case .untrustedRootHeader: .untrustedRootHeader
         case .storageClosed: .storageClosed
+        case .overflow: .overflow
         }
     }
 
@@ -426,6 +431,8 @@ extension XitDBError: CustomStringConvertible {
             "the root header cannot be trusted; the last commit that verifies ends at byte \(lastVerified)"
         case .storageClosed:
             "the file storage was closed, and nothing can be read or written through it"
+        case .overflow:
+            "a size would pass the largest it can be, 2^64 - 1"
         }
     }
 }
@@ -453,7 +460,7 @@ extension XitDBError: CustomDebugStringConvertible {
             .streamTooLong, .endOfStream, .unexpectedWriterPosition, .pathPartMustBeAtEnd, .notImplemented,
             .invalidCount, .staleCursor, .immutableBytes, .byteWriterOpen, .snapshotOverwritten, .memoryMapNeedsLock,
             .subCollectionSnapshot, .structuralSlot, .poisonedTransaction, .noKeyHashing, .invalidUTF8,
-            .storageClosed:
+            .storageClosed, .overflow:
             code.rawValue
         }
     }

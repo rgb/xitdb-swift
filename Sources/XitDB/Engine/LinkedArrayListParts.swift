@@ -114,8 +114,9 @@ extension Database {
         rank: UInt64,
         frozenAt: UInt64
     ) throws(XitDBError) -> SlotPointer {
-        // A size that cannot grow comes from a damaged file.
-        guard header.size < .max else { throw .invalidBTreeNode }
+        // A size that cannot grow, refused before anything is written:
+        // the original's `Overflow`.
+        guard header.size < .max else { throw .overflow }
         let result = try bTreeInsert(rootPtr: header.rootPtr, rank: rank, frozenAt: frozenAt)
         let newRootPtr = try bTreeGrowRoot(result)
         // Update the header before the value is filled in, so that a
@@ -145,9 +146,11 @@ extension Database {
         try checkPosition(pointer.slot.value)
         if other.tag != .linkedArrayList { throw .unexpectedTag }
         let headerB = try reader.bTreeHeader(at: other.value)
-        // A total that does not fit comes from a damaged file.
+        // A total that does not fit, refused before anything is written:
+        // the original's `Overflow`. It needs no damaged file: a list
+        // joined to itself doubles.
         let (total, overflow) = headerA.size.addingReportingOverflow(headerB.size)
-        if overflow { throw .invalidBTreeNode }
+        if overflow { throw .overflow }
 
         guard transactionStart != nil else { throw .expectedTxStart }
         // The join ends in a freeze, which a byte writer's open record

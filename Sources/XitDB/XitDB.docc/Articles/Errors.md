@@ -69,7 +69,13 @@ These mean the code asked for something it should not have, and their ``XitDBErr
 ``XitDBError/structuralSlot``, ``XitDBError/poisonedTransaction``, ``XitDBError/streamTooLong``,
 ``XitDBError/unexpectedWriterPosition``, ``XitDBError/storageNotEmpty``, ``XitDBError/targetNotEmpty``,
 ``XitDBError/emptyLastMoment``, ``XitDBError/invalidRange``, ``XitDBError/invalidLength``,
-``XitDBError/memoryMapNeedsLock`` and ``XitDBError/storageClosed``.
+``XitDBError/memoryMapNeedsLock``, ``XitDBError/storageClosed`` and ``XitDBError/overflow``.
+
+``XitDBError/overflow`` is a linked array list's size that would pass 2^64 − 1 in an append, an insert or a join, as it
+is in the original, and it needs no damaged file: a list joined to itself doubles. Nothing is written before it. The
+other collections keep their own errors at that limit, where only a damaged file brings a size or a count and the
+original has no check: an array list's append is ``XitDBError/invalidDatabase``, a sorted map's or set's put
+``XitDBError/invalidBTreeNode``, and a counted hash map's or set's put ``XitDBError/invalidCount``.
 
 ``XitDBError/invalidHashSize`` is the one error for a hash size, as it is in the original: a hasher or a stated size
 that is not the file's when it is opened or recovered, a size no database can have, or a storage that holds an

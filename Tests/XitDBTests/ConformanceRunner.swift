@@ -746,6 +746,9 @@ final class ScriptRunner {
         case .callerError: "CallerError"
         // No script closes a storage that it goes on using.
         case .storageClosed: "StorageClosed"
+        // A linked array list's size past 2^64 - 1, as the original names it
+        // since `88c63db`.
+        case .overflow: "Overflow"
         }
     }
 

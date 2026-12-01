@@ -382,6 +382,22 @@ public enum XitDBError: Error, Sendable {
     /// A ``Snapshot`` taken before the close is not the storage: it goes
     /// on reading its commit, and never reports this.
     case storageClosed
+
+    /// A size would pass the largest it can be, 2^64 − 1: a linked array
+    /// list's, in an append or an insert at that size, or in a join of two
+    /// lists that together have more elements. It is the original's
+    /// `Overflow`, and is reported before anything is written, so the list
+    /// and the transaction are as they were.
+    ///
+    /// It needs no damaged file: a list joined to itself doubles, and the
+    /// 64th such join of a list of one element is this. The other
+    /// collections report a size or a count at that limit as they always
+    /// did, since only a damaged file brings one there and the original
+    /// has no check for it: an array list's append is
+    /// ``invalidDatabase``, a sorted map's or set's put
+    /// ``invalidBTreeNode``, and a counted hash map's or set's put
+    /// ``invalidCount``.
+    case overflow
 }
 
 extension XitDBError: Equatable {
@@ -477,6 +493,7 @@ extension XitDBError: Equatable {
         case .invalidUTF8: 39
         case .untrustedRootHeader: 40
         case .storageClosed: 41
+        case .overflow: 42
         }
     }
 }
