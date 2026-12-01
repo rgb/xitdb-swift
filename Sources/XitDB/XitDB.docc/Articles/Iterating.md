@@ -61,14 +61,14 @@ while let number = try numbers.next() {
 ```
 
 Every element read this way is read as the type, as ``Cursor/read(_:)`` reads it. One of another kind ends the loop with
-``XitDBError/unexpectedTag``, after the ones before it were given. The iterator has gone past that element when it
-reports it: called again, it gives the one after, so code that catches the error and goes on skips what it could not
-read. (A ``CollectionIterator`` that fails stays where it was, and gives the same error again.) So does an element that was appended and never
+``XitDBError/unexpectedTag``, after the ones before it were given. So does an element that was appended and never
 written, which is a slot set to nothing, for a number; a `String`, a `[UInt8]` or ``Bytes`` reads it as empty, with no
-error. A list that holds several kinds, or elements that may never have been written, is gone through by its cursors.
-Every collection also says whether it holds anything, by an `isEmpty`, such as ``HashMap/isEmpty``. A hash map and a
-hash set keep no count, so theirs reads down to the first entry and no further: it does not walk the map, and may be
-asked in a loop.
+error. Called again after an element it could not read, the iterator gives the one after, so code that catches the error
+and goes on skips that element; an error of the walk itself leaves it where it was, as it leaves a
+``CollectionIterator``. A list that holds several kinds, or elements that may never have been written, is gone through
+by its cursors. Every collection also says whether it holds anything, by an `isEmpty`, such as ``HashMap/isEmpty``. A
+hash map and a hash set keep no count, so theirs reads down to the first entry and no further: it does not walk the map,
+and may be asked in a loop.
 
 ### A walk to the end
 

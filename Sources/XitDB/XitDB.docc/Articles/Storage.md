@@ -197,9 +197,10 @@ once for each commit it wants to see, and reads through it, as <doc:HowAFileIsRe
 
 Opened by a path, the database opens the file itself, as a ``ReadOnlyFileStorage`` that it keeps to itself: the form for a
 reader that reads and goes. Such a reader has no storage to ask. It cannot learn whether a memory map it asked for was had
-(<doc:HowAFileIsRead>), nor that its file was replaced under its name, below; and its file is closed, and a lock it took
-let go, only when the database and what was made from it have gone. A reader that asks its storage anything, closes it, or
-lets a lock go at a moment of its choosing opens the storage itself, keeps it, and opens the database over it:
+(<doc:HowAFileIsRead>), nor that its file was replaced under its name, below. A lock it took is let go only when the database
+and the cursors, collections and iterators made from it have gone, and its file is closed when its snapshots have gone too. A
+reader that asks its storage anything, closes it, or lets a lock go at a moment of its choosing opens the storage itself,
+keeps it, and opens the database over it:
 
 ```swift
 // A reader that keeps its storage, to ask it and to close it.
