@@ -54,6 +54,12 @@ public struct CollectionIterator {
     ///   ``XitDBError/staleCursor`` if the iterator was made through a
     ///   cursor from a transaction that did not commit, whose bytes are
     ///   gone: the iterator is as stale as the cursor.
+    ///
+    ///   An error leaves the iterator where it was. Called again, it
+    ///   reads the same place again: it gives the same error for as long
+    ///   as the cause lasts, never the end and never a later element, and
+    ///   the element it could not reach once a storage's failure has
+    ///   passed.
     public mutating func next() throws(XitDBError) -> Cursor<ReadOnly>? {
         if transaction != 0 && database.transactionFailed(transaction) { throw .staleCursor }
         guard let pointer = try slots.next() else { return nil }

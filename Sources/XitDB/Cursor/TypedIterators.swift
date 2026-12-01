@@ -22,7 +22,9 @@ public struct EntryIterator {
     ///
     /// - Throws: What ``CollectionIterator/next()`` throws, and what
     ///   ``Cursor/readEntry()`` throws if what the collection gives is not
-    ///   an entry, which only a damaged file causes in a map or a set.
+    ///   an entry, which only a damaged file causes in a map or a set. The
+    ///   iterator has gone past such an entry when it reports it: called
+    ///   again, it gives the one after.
     public mutating func next() throws(XitDBError) -> Entry? {
         guard let cursor = try cursors.next() else { return nil }
         return try cursor.readEntry()
@@ -56,11 +58,15 @@ public struct ElementIterator<Value: StorableValue> {
     /// are no more.
     ///
     /// Every element has to be of the type, as ``Cursor/read(_:)`` reads
-    /// it: one of another kind ends the walk with
-    /// ``XitDBError/unexpectedTag``. An element appended and never written,
-    /// a slot set to nothing, does so for a number, and reads as empty for
-    /// a `String`, a `[UInt8]` or ``Bytes``: a list that holds several
-    /// kinds is gone through by its cursors, with ``CollectionIterator``.
+    /// it: one of another kind is ``XitDBError/unexpectedTag`` at the call
+    /// that comes to it, which ends a `while let` loop there. The iterator
+    /// itself has gone past that element by then: called again, it gives
+    /// the element after it, so a caller that catches the error and goes on
+    /// skips the one it could not read. An element appended and never
+    /// written, a slot set to nothing, is such an error for a number, and
+    /// reads as empty for a `String`, a `[UInt8]` or ``Bytes``: a list
+    /// that holds several kinds is gone through by its cursors, with
+    /// ``CollectionIterator``.
     ///
     /// - Throws: What ``CollectionIterator/next()`` throws, and what
     ///   reading the element as the type throws:

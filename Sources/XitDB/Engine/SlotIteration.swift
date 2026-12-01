@@ -562,9 +562,15 @@ struct SlotIterator {
             if slot.tag == .index {
                 if depth >= maxDepth { throw depthError }
                 if blocksLeft == 0 { try allowMoreBlocks() }
-                blocksLeft &-= 1
                 let position = try slot.value.offset(by: nodeOffset)
-                push(Level(position: position, block: try enteredBlock(at: position), index: 0))
+                let block = try enteredBlock(at: position)
+                // The block is charged to the walk once it has been read,
+                // so that nothing has moved when the read fails: a walk
+                // called again after an error gives that error again,
+                // every time, as the original's does since `88c63db`,
+                // and goes on from the same place once the read succeeds.
+                blocksLeft &-= 1
+                push(Level(position: position, block: block, index: 0))
                 continue
             }
             // A slot that is not a block is an element, or an entry.
