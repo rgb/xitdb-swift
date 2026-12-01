@@ -49,17 +49,21 @@ final class SnapshotProof {
         /// walk ended with `invalidBTreeNode`, and a hashed entry whose
         /// slots have a tag no version knows.
         var readsRefused = 0
+        /// Linked array lists too long to walk, described by a sample of
+        /// their positions.
+        var listsSampled = 0
 
         var description: String {
-            "\(positionsLacking) positions a tree does not have, \(countsApart) counts apart from the elements given and \(readsRefused) reads refused"
+            "\(positionsLacking) positions a tree does not have, \(countsApart) counts apart from the elements given, \(readsRefused) reads refused and \(listsSampled) lists sampled"
         }
     }
 
     /// The fixtures whose walks may say that a header and its tree
-    /// disagree, or that a read was refused, and how often theirs do, over
-    /// the snapshots of one replay: the files the freeze hazard leaves,
-    /// which hold a copy whose header counts other elements than its tree
-    /// has, and the files that hold damage made by hand. Every other
+    /// disagree, that a read was refused, or that a list was sampled, and
+    /// how often theirs do, over the snapshots of one replay: the files
+    /// the freeze hazard leaves, which hold a copy whose header counts
+    /// other elements than its tree has, the files that hold damage made
+    /// by hand, and the one with a list too long to walk. Every other
     /// fixture's walks must say it nowhere. Without this list a fault that
     /// made a database and its snapshot lack the same position, miscount
     /// alike or be refused alike would walk to equal strings and pass as a
@@ -85,6 +89,18 @@ final class SnapshotProof {
     /// it does for no other fixture. So it does on the hashed entries, two
     /// of which have a tag no version knows, one in its key slot and one in
     /// its value slot (2).
+    ///
+    /// And one holds nothing wrong and a list no walk comes to the end of:
+    /// `linked-concat-overflow` joins a list of one element with itself 63
+    /// times, a commit each, to 2^63 elements, and then with each of its
+    /// earlier states, a commit each, to 2^64 − 1. The nodes are shared, so
+    /// the file is a few kilobytes. On this fixture alone the proof asks
+    /// the walk to describe a linked list of more than 4,096 elements by a
+    /// sample of its positions and its count. The root is that list: 51 of
+    /// the doublings leave it longer than that, from 2^13 on, and so do all
+    /// 63 of the joins after them, and each of those commits is a snapshot
+    /// (114). The snapshots before, and the one after the slice that ends
+    /// the script with two elements, are walked whole.
     static let disagreements: [String: Disagreements] = [
         "linked-counts-above-leaves": Disagreements(positionsLacking: 2),
         "linked-counts-above-leaves-writes": Disagreements(positionsLacking: 70),
@@ -95,6 +111,7 @@ final class SnapshotProof {
         "sorted-counts-above-leaves": Disagreements(countsApart: 2),
         "sorted-header-above-tree": Disagreements(countsApart: 2),
         "hash-map-pair-invalid-tag": Disagreements(readsRefused: 4),
+        "linked-concat-overflow": Disagreements(listsSampled: 114),
         "linked-deeper-than-64": Disagreements(positionsLacking: 12),
         "sorted-deeper-than-64": Disagreements(countsApart: 6, readsRefused: 4),
     ]
@@ -189,6 +206,7 @@ final class SnapshotProof {
             total.positionsLacking += one.positionsLacking
             total.countsApart += one.countsApart
             total.readsRefused += one.readsRefused
+            total.listsSampled += one.listsSampled
         }
         let expected = Self.disagreements[fixture] ?? Disagreements()
         guard total == expected else {
@@ -226,16 +244,22 @@ final class SnapshotProof {
         // on the fixtures named for holding such reads by design, where it
         // is described in place on both sides and counted.
         let describing = (Self.disagreements[fixture]?.readsRefused ?? 0) > 0
+        // A linked list longer than a bound is described by a sample on
+        // the one fixture named for making lists no walk comes to the end
+        // of, on both sides alike, and counted.
+        let bound = (Self.disagreements[fixture]?.listsSampled ?? 0) > 0 ? StructureWalk.longestListWalkedWhole : nil
         let fromSnapshot: String
         let fromCopy: String
         do {
-            fromSnapshot = try StructureWalk.describe(one.snapshot.rootCursor, describingRefusedReads: describing)
+            fromSnapshot = try StructureWalk.describe(
+                one.snapshot.rootCursor, describingRefusedReads: describing, samplingLinkedListsLongerThan: bound)
         } catch {
             throw ScriptFailure("step \(one.step): walking the snapshot of \(one.database) failed: \(error)")
         }
         do {
             let onCopy = try Database(opening: MemoryStorage(bytes: one.copy))
-            fromCopy = try StructureWalk.describe(onCopy.rootCursor.readOnly, describingRefusedReads: describing)
+            fromCopy = try StructureWalk.describe(
+                onCopy.rootCursor.readOnly, describingRefusedReads: describing, samplingLinkedListsLongerThan: bound)
         } catch {
             throw ScriptFailure("step \(one.step): walking the copy of \(one.database) failed: \(error)")
         }
@@ -245,7 +269,8 @@ final class SnapshotProof {
         said["\(one.database) at \(one.step)"] = Disagreements(
             positionsLacking: fromSnapshot.ranges(of: StructureWalk.noPosition).count,
             countsApart: fromSnapshot.ranges(of: StructureWalk.countedAndGiven).count,
-            readsRefused: fromSnapshot.ranges(of: StructureWalk.refusedRead).count)
+            readsRefused: fromSnapshot.ranges(of: StructureWalk.refusedRead).count,
+            listsSampled: fromSnapshot.ranges(of: StructureWalk.sampledList).count)
 
         // Committed bytes never change, so the copy's first bytes are the
         // final file's, unless something outside the engine changed the file
@@ -312,13 +337,18 @@ final class SnapshotProof {
     }
 }
 
-/// The proof on the three fixtures that hold damage made by hand, which is
-/// where the proof asks its walk to describe a refused read: run with the
-/// debug tests too, since these three replays cost nothing, so that their
-/// figures and the walk's new words are held wherever the tests run and not
-/// in the release run alone.
-@Suite struct ProofOfDamageMadeByHandTests {
-    static let fixtures = ["hash-map-pair-invalid-tag", "linked-deeper-than-64", "sorted-deeper-than-64"]
+/// The proof on the four fixtures where it asks more of its walk: the three
+/// that hold damage made by hand, where a refused read is described, and
+/// the one with a list of 2^63 elements, which is sampled. Run with the
+/// debug tests too, since these replays cost a second or two, so that
+/// their figures and the walk's words are held wherever the tests run and
+/// not in the release run alone; and so that a walk without an end, which
+/// the last of them was until its list was sampled, is met here and not
+/// first at the gate's release tests.
+@Suite struct ProofOfNamedFixturesTests {
+    static let fixtures = [
+        "hash-map-pair-invalid-tag", "linked-concat-overflow", "linked-deeper-than-64", "sorted-deeper-than-64",
+    ]
 
     @Test(arguments: fixtures, StorageKind.allCases)
     func proof(name: String, kind: StorageKind) throws {

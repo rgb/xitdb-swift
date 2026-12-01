@@ -173,6 +173,89 @@ import Testing
         #expect(whole.contains("bytes(836: "))
     }
 
+    // MARK: A list too long to walk, sampled where the walk is asked to
+
+    /// The positions a list is sampled at: its first eight and its last
+    /// eight, and the two on either side of each power of two between.
+    @Test func theSampledPositionsOfAList() {
+        #expect(StructureWalk.sampledPositions(count: 5) == [0, 1, 2, 3, 4])
+        #expect(StructureWalk.sampledPositions(count: 16) == Array(0..<16))
+        #expect(
+            StructureWalk.sampledPositions(count: 100)
+                == [0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 31, 32, 63, 64, 92, 93, 94, 95, 96, 97, 98, 99])
+        let most = StructureWalk.sampledPositions(count: .max)
+        #expect(most.count == 8 + 2 * 61 - 1 + 8)
+        #expect(most == most.sorted())
+        #expect(Set(most).count == most.count)
+        #expect(most.first == 0)
+        #expect(most.last == UInt64.max - 1)
+        #expect(most.contains((1 << 63) - 1) && most.contains(1 << 63))
+    }
+
+    /// A linked array list of the numbers 0 to 8191. Not asked, the walk
+    /// reads every position, and so it does where the list is no longer
+    /// than the bound. Past the bound it describes the list by the sampled
+    /// positions, each with its number before it and the element that is
+    /// there, and by the count; a snapshot walks to the same words.
+    @Test func aListLongerThanTheBoundIsDescribedByASampleWhereAsked() throws {
+        let database = try Database(creating: MemoryStorage(), hashSize: 20)
+        try database.withTransaction { cursor in
+            let list = try LinkedArrayList(try HashMap(cursor).putCursor(forHash: sha1("list").bytes))
+            for number in 0..<8192 {
+                try list.append(.uint(UInt64(number)))
+            }
+        }
+        let whole = "linked[" + (0..<8192).map { "uint(\($0))" }.joined(separator: ", ") + "](8192)"
+        #expect(try StructureWalk.describe(try value("list", in: database)) == whole)
+        #expect(
+            try StructureWalk.describe(try value("list", in: database), samplingLinkedListsLongerThan: 8192) == whole)
+
+        let positions =
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 31, 32, 63, 64, 127, 128, 255, 256, 511, 512, 1023, 1024]
+            + [2047, 2048, 4095, 4096, 8184, 8185, 8186, 8187, 8188, 8189, 8190, 8191]
+        let sampled = try StructureWalk.describe(try value("list", in: database), samplingLinkedListsLongerThan: 4096)
+        #expect(
+            sampled == "linked[sampled " + positions.map { "\($0): uint(\($0))" }.joined(separator: ", ") + "](8192)")
+        #expect(sampled.ranges(of: StructureWalk.sampledList).count == 1)
+        #expect(whole.ranges(of: StructureWalk.sampledList).isEmpty)
+
+        let inSnapshot = try #require(
+            try database.snapshot().rootCursor.readPath([.hashMapGet(.value, sha1("list"))]))
+        #expect(try StructureWalk.describe(inSnapshot, samplingLinkedListsLongerThan: 4096) == sampled)
+    }
+
+    /// What the sample is for: a list of one element joined to itself 63
+    /// times, a transaction each, counts 2^63 elements in a file of a few
+    /// kilobytes, since the nodes are shared. No walk reads every position
+    /// of it. Sampled, it is described at once: 135 positions, the last of
+    /// them 2^63 − 1, every one the same element.
+    @Test func aListOfTwoToTheSixtyThreeElementsIsDescribedAtOnce() throws {
+        let storage = MemoryStorage()
+        let database = try Database(creating: storage, hashSize: 20)
+        try database.withTransaction { cursor in
+            try LinkedArrayList(try HashMap(cursor).putCursor(forHash: sha1("list").bytes)).append(.uint(7))
+        }
+        for _ in 0..<63 {
+            try database.withTransaction { cursor in
+                let list = try LinkedArrayList(try HashMap(cursor).putCursor(forHash: sha1("list").bytes))
+                try list.append(contentsOf: try list.slot)
+            }
+        }
+        let count: UInt64 = 1 << 63
+        #expect(try LinkedArrayList(try value("list", in: database)).count == count)
+        #expect(try storage.length < 100_000)
+
+        let sampled = try StructureWalk.describe(
+            try value("list", in: database), samplingLinkedListsLongerThan: StructureWalk.longestListWalkedWhole)
+        let positions = StructureWalk.sampledPositions(count: count)
+        // the first eight, two at each of the sixty powers from 8 to 2^62
+        // less the 7 already counted, and the last eight
+        #expect(positions.count == 8 + (2 * 60 - 1) + 8)
+        #expect(positions.last == count - 1)
+        #expect(
+            sampled == "linked[sampled " + positions.map { "\($0): uint(7)" }.joined(separator: ", ") + "](\(count))")
+    }
+
     /// A hashed entry whose value slot has a tag no version knows, the byte
     /// 7f written over the tag in the pair, which is the hash, the key slot
     /// and the value slot. Without being asked, the walk ends in the error.

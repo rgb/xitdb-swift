@@ -47,7 +47,18 @@ enum StructureWalk {
     ///   asks for it on the fixtures that hold such trees and entries by
     ///   design, and holds each to how many it has; nothing else does, and
     ///   without it either read ends the walk.
-    static func describe(_ cursor: Cursor<ReadOnly>, describingRefusedReads: Bool = false) throws -> String {
+    /// - Parameter bound: Where it is given, a linked array list of more
+    ///   elements than this is described by a sample of its positions and
+    ///   its count (``sampledList``) and not by every position: a list
+    ///   joined to itself holds its nodes many times over, and one of 2^63
+    ///   elements is a few kilobytes that no walk comes to the end of. The
+    ///   snapshot proof asks for it on the one fixture that makes such a
+    ///   list; nothing else does, and without it every position is read.
+    static func describe(
+        _ cursor: Cursor<ReadOnly>, describingRefusedReads: Bool = false,
+        samplingLinkedListsLongerThan bound: UInt64? = nil
+    ) throws -> String {
+        let asked = Asked(refusedReads: describingRefusedReads, sampleBound: bound)
         var output = ""
         // The positions of the collections being walked, root first.
         var path: [UInt64] = []
@@ -59,17 +70,25 @@ enum StructureWalk {
             case .leave:
                 path.removeLast()
             case .value(let cursor):
-                try describe(
-                    cursor, into: &output, path: &path, stack: &stack, refusedReads: describingRefusedReads)
+                try describe(cursor, into: &output, path: &path, stack: &stack, asked: asked)
             }
         }
         return output
     }
 
+    /// What a walk was asked to describe beyond what it always does.
+    private struct Asked {
+        /// Whether a refused read is described and gone past.
+        var refusedReads: Bool
+        /// The most elements a linked array list is walked whole with.
+        var sampleBound: UInt64?
+    }
+
     private static func describe(
         _ cursor: Cursor<ReadOnly>, into output: inout String, path: inout [UInt64], stack: inout [Step],
-        refusedReads: Bool
+        asked: Asked
     ) throws {
+        let refusedReads = asked.refusedReads
         let slot = try cursor.slot
         if slot.tag.pointsAtCollection {
             if path.contains(slot.value) {
@@ -128,6 +147,10 @@ enum StructureWalk {
             // gone wild lacks all but a few of 2^64.
             let list = try LinkedArrayList<ReadOnly>(cursor)
             let count = try list.count
+            if let bound = asked.sampleBound, count > bound {
+                try pushSample(of: list, count: count, onto: &stack, into: &output)
+                return
+            }
             var elements: [Cursor<ReadOnly>?] = []
             var lacking: Set<Int> = []
             for index in 0..<count {
@@ -198,9 +221,64 @@ enum StructureWalk {
         }
     }
 
+    /// The positions a linked array list too long to walk is described by:
+    /// its first eight and its last eight, and the two on either side of
+    /// each power of two between, where a tree of sixteen children to a
+    /// node goes from one shape to the next. Fewer than 140 for any count.
+    static func sampledPositions(count: UInt64) -> [UInt64] {
+        var positions = Set<UInt64>()
+        for position in 0..<min(8, count) {
+            positions.insert(position)
+        }
+        for position in (max(count, 8) - 8)..<count {
+            positions.insert(position)
+        }
+        for power in 3..<64 {
+            let position = UInt64(1) << UInt64(power)
+            guard position < count else { break }
+            positions.insert(position - 1)
+            positions.insert(position)
+        }
+        return positions.sorted()
+    }
+
+    /// Queues the description of a linked array list by a sample: each
+    /// sampled position with its number before it, and the count after. A
+    /// position the tree does not have is described as that, as in a list
+    /// walked whole.
+    private static func pushSample(
+        of list: LinkedArrayList<ReadOnly>, count: UInt64, onto stack: inout [Step], into output: inout String
+    ) throws {
+        output += "linked[\(sampledList)"
+        stack.append(.text("](\(count))"))
+        let positions = sampledPositions(count: count)
+        // Pushed last to first, so that they pop in order.
+        for (index, position) in positions.enumerated().reversed() {
+            do {
+                if let element = try list.cursor(at: position) {
+                    stack.append(.value(element))
+                } else {
+                    stack.append(.text("empty"))
+                }
+            } catch XitDBError.invalidBTreeNode {
+                stack.append(.text(noPosition))
+            }
+            stack.append(.text("\(index > 0 ? ", " : "")\(position): "))
+        }
+    }
+
     /// What the walk writes for a position of a linked array list that its
     /// header counts and its tree does not have.
     static let noPosition = "no position"
+
+    /// What the walk writes at the start of a linked array list that it was
+    /// asked to describe by a sample of its positions, each then written
+    /// with its number: "linked[sampled 0: uint(7), 1: uint(7), ...](8192)".
+    static let sampledList = "sampled "
+
+    /// The most elements the snapshot proof has a linked array list walked
+    /// whole with, where it asks for longer ones to be sampled.
+    static let longestListWalkedWhole: UInt64 = 4096
 
     /// What the walk writes, before the error's name, where it was asked to
     /// describe a read that was refused: after the elements a sorted map's
