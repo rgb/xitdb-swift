@@ -189,6 +189,9 @@ extension Database {
                 guard root.child(0).tag == .index, levels < BTree.maxHeight else { throw .invalidBTreeNode }
                 rootPtr = root.child(0).value
                 root = try reader.bTreeNode(at: rootPtr)
+                // A branch with no children is no node to make the root,
+                // as the original refuses one wherever it reads a node.
+                guard root.kind == .leaf || root.num > 0 else { throw .invalidBTreeNode }
                 levels += 1
             }
             newRootPtr = rootPtr

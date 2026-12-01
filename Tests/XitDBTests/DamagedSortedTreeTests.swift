@@ -180,6 +180,26 @@ import Testing
                 ]))
     }
 
+    /// The compactor refuses a branch with no children, the root or a node
+    /// below it, as the original's does since `88c63db`; until then both
+    /// copied one as they found it. The node below is a leaf turned into
+    /// such a branch by its two header bytes.
+    @Test(arguments: StorageKind.allCases)
+    func theCompactorRefusesABranchWithNoChildren(kind: StorageKind) throws {
+        for index in [nil, 0, 2] {
+            let subject = try Subject(kind)
+            var position = subject.rootPtr
+            if let index {
+                position = try subject.database.reader.sortedNode(at: subject.rootPtr).child(index).value
+            }
+            let database = try subject.damaged([1, 0], at: position)
+            var offsets = MemoryOffsetMap()
+            #expect(throws: XitDBError.invalidBTreeNode, "child \(index.map(String.init) ?? "none: the root")") {
+                _ = try database.compact(into: MemoryStorage(), fileID: 9, offsetMap: &offsets)
+            }
+        }
+    }
+
     /// The header says the map has a hundred entries; the tree has forty.
     @Test(arguments: StorageKind.allCases)
     func aHeaderLargerThanItsTree(kind: StorageKind) throws {

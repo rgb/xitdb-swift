@@ -407,12 +407,20 @@ struct Compactor {
     /// The two header bytes of a tree node, checked in Zig's order: its
     /// `remapBTreeNode` reads the kind, checks it, then reads the count,
     /// so a node whose kind is the last byte of the source reports the
-    /// kind before the end.
+    /// kind before the end. A branch with no children is refused here, as
+    /// the original refuses it since `88c63db`: until then both copied
+    /// one as they found it.
+    ///
+    /// - Throws: `invalidBTreeNodeKind` or `invalidBTreeNode` for a bad
+    ///   header, a branch with no children among them, and `endOfStream`
+    ///   if the source ends inside it.
     private func nodeKind(at position: UInt64) throws(XitDBError) -> BTreeNodeKind {
         var buffer = InlineArray<2, UInt8>(repeating: 0)
         var span = buffer.mutableSpan
         let read = try source.readData(into: &span, at: position)
-        return try TreeNodeHeader.decode(buffer.span.extracting(0..<read)).kind
+        let header = try TreeNodeHeader.decode(buffer.span.extracting(0..<read))
+        if header.kind == .branch, header.num == 0 { throw .invalidBTreeNode }
+        return header.kind
     }
 
     // MARK: Writing the target

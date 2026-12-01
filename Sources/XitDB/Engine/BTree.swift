@@ -199,13 +199,18 @@ extension Database {
         return try appendNode(root)
     }
 
-    /// Reads the node at `position`, which a branch above it points at.
+    /// Reads the node at `position`, which a branch above it points at: a
+    /// remove's neighbour, and the node at the bottom of a join's spine,
+    /// which are read to be merged and not followed.
     ///
     /// - Throws: `invalidBTreeNode` if the slot is not a pointer to a node,
-    ///   and the errors of reading one.
+    ///   or the node is a branch with no children, which the original
+    ///   refuses wherever it reads a node; and the errors of reading one.
     private func bTreeChild(_ slot: Slot) throws(XitDBError) -> (position: UInt64, node: BTreeNode) {
         guard slot.tag == .index else { throw .invalidBTreeNode }
-        return (slot.value, try reader.bTreeNode(at: slot.value))
+        let node = try reader.bTreeNode(at: slot.value)
+        guard node.kind == .leaf || node.num > 0 else { throw .invalidBTreeNode }
+        return (slot.value, node)
     }
 
     // MARK: Insert

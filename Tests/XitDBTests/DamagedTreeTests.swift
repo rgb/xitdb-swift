@@ -143,6 +143,69 @@ import Testing
             ])
     }
 
+    /// A branch with no children is refused where a node is read to be
+    /// copied or merged and not followed, as the original refuses one
+    /// wherever it reads a node since `88c63db`: by the compactor, which
+    /// until then copied it as it found it; by a remove, which reads the
+    /// neighbour of a leaf it has made thin; and by a join, which reads the
+    /// node at the bottom of the taller tree's spine. Each is the root's
+    /// leaf turned into such a branch by its two header bytes; nothing is
+    /// written by the remove or the join that meets it.
+    @Test(arguments: StorageKind.allCases)
+    func aBranchWithNoChildrenIsRefusedWhereANodeIsRead(kind: StorageKind) throws {
+        /// The list with the root, or the root's child at an index, turned
+        /// into a branch with no children.
+        func emptied(child index: Int?) throws -> (Subject, Database) {
+            let subject = try Subject(kind)
+            var position = subject.rootPtr
+            if let index {
+                position = try subject.database.reader.bTreeNode(at: subject.rootPtr).child(index).value
+            }
+            return (subject, try subject.damaged([1, 0], at: position))
+        }
+
+        // The compactor: the root, and a node below it.
+        for index in [nil, 1, 3] {
+            let (_, database) = try emptied(child: index)
+            var offsets = MemoryOffsetMap()
+            #expect(
+                throws: XitDBError.invalidBTreeNode,
+                "the compactor, child \(index.map(String.init) ?? "none: the root")"
+            ) {
+                _ = try database.compact(into: MemoryStorage(), fileID: 9, offsetMap: &offsets)
+            }
+        }
+
+        // A remove from the first leaf, which has eight and is thin with
+        // seven: its neighbour is the second child.
+        do {
+            let (subject, database) = try emptied(child: 1)
+            let before = try subject.subject.storage.length
+            #expect(throws: XitDBError.invalidBTreeNode) {
+                try database.withTransaction { cursor in
+                    try LinkedArrayList(try HashMap(cursor).putCursor(forHash: sha1("list").bytes)).remove(at: 0)
+                }
+            }
+            #expect(try subject.subject.storage.length == before)
+        }
+
+        // A join of a short list onto the list: the bottom of the list's
+        // right spine is its last child.
+        do {
+            let (subject, database) = try emptied(child: 3)
+            let before = try subject.subject.storage.length
+            #expect(throws: XitDBError.invalidBTreeNode) {
+                try database.withTransaction { cursor in
+                    let map = try HashMap(cursor)
+                    let list = try LinkedArrayList(try map.putCursor(forHash: sha1("list").bytes))
+                    let short = try LinkedArrayList(try map.putCursor(forHash: sha1("short").bytes))
+                    try list.append(contentsOf: try short.slot)
+                }
+            }
+            #expect(try subject.subject.storage.length == before)
+        }
+    }
+
     /// The header says the list has a hundred elements; the tree has forty.
     @Test(arguments: StorageKind.allCases)
     func aHeaderLargerThanItsTree(kind: StorageKind) throws {
