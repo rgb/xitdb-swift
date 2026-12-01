@@ -1,9 +1,9 @@
 xitdb file: 85533 bytes; version 2, hash size 20, hash id "sha1", file id 0011223344556677; 3 moments
 verify: 4 commits verify, the last ending at the file's end
   commit 0: ends at 57, id 0000000000000000, root none
-  commit 1: ends at 47511, id a71e597978a113f8, root arrayList
-  commit 2: ends at 59565, id c06785b6d2544d9a, root arrayList
-  commit 3: ends at 85533, id 5bdbe8783268f273, root arrayList
+  commit 1: ends at 47511, id d1f2a1886c94afb7, root arrayList
+  commit 2: ends at 59565, id b70c35dd6bbbe2ce, root arrayList
+  commit 3: ends at 85533, id 8429fbdcef06dc90, root arrayList
 moment 2: map (5 entries)
   65c10dc3549fe074: sorted set (280)
     "a sorted key that is too long for a slot 0000": empty

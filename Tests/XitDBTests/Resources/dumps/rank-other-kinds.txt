@@ -1,0 +1,18 @@
+xitdb file: 1884 bytes; version 2, hash size 20, hash id "sha1", file id 00000000000000c5
+verify: 2 commits verify, the last ending at the file's end
+  commit 0: ends at 57, id 0000000000000000, root none
+  commit 1: ends at 1884, id 70c8c520c861537e, root hashMap
+note: the root is not a list of moments; it is dumped as it is
+moment 0: map (9 entries)
+  0feca720e2c29daf: nothing
+  fcdbc880c3d7454f: uint 5
+  2346ad27d7568ba9: map (0 entries)
+  65c10dc3549fe074: sorted set (1)
+    "a": empty
+  ff539c96a2ed9f72: linked (0)
+  d25af6a2a05de768: counted map (0)
+  38b62be4bddaa566: list (0)
+  daf529a73101c2be: bytes 33 "a value too long to fit in a slot"
+  247774573f4bb987: sorted map (2)
+    "a": uint 1
+    "c": uint 3

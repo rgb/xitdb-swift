@@ -1,0 +1,8 @@
+xitdb file: 303 bytes; version 2, hash size 20, hash id "sha1", file id 0011223344556677
+verify: 3 commits verify, the last ending at the file's end
+  commit 0: ends at 57, id 0000000000000000, root none
+  commit 1: ends at 253, id df64f7263429286d, root sortedSet
+  commit 2: ends at 303, id 6fa6c518df6ba900, root sortedMap
+note: the root is not a list of moments; it is dumped as it is
+moment 0: sorted map (1)
+  "ab": empty

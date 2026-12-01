@@ -44,10 +44,10 @@ It builds for macOS 26, iOS 26 and Linux, and is tested on macOS, on Linux and o
 ## How it is tested
 
 - **Conformance scripts**, written from the original's source and the file format by a separate project that never reads
-  the port, against the original at `274418f`. In 162 of the 260 the port must write the file the original writes, byte
+  the port, against the original at `88c63db`. In 172 of the 270 the port must write the file the original writes, byte
   for byte, or, where the port deliberately does otherwise, the file the original writes when it is made to do the same.
   The other 98 must fail, as they do with the original: they check that a runner catches what is wrong, such as an error
-  nobody handles. Two of the 162 hold the port to its rule for recovering a file whose root header is sound.
+  nobody handles. Two of the 172 hold the port to its rule for recovering a file whose root header is sound.
 
 - **Two processes**, on macOS and on Linux: the original commits to a file while a reader of the port's, in another
   process, reads it by file calls and through each of the two maps, in three runs: 300 commits, each followed by a read;

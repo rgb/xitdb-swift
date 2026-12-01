@@ -6,10 +6,14 @@ text that does not depend on where anything is in the file. `OriginalListingTest
 port and holds its digest to the one here, so what the port reads from each of these files is what the original reads.
 The listings themselves are eleven megabytes, so they are not kept.
 
-Five files have no line, because the tool prints no listing for them: `valid/recovery-cut-during-creation-read-only.db`
-is a single byte, "too short to be a database"; and the four `c2` files of `recover-sound-root-header--port` and its
+Eight files have no line, because the tool prints no listing for them: `valid/recovery-cut-during-creation-read-only.db`
+is a single byte, "too short to be a database"; the four `c2` files of `recover-sound-root-header--port` and its
 version 1 twin have a root header that names a trailer whose root slot has a tag no version knows, which the original
-does not open ("the file can't be opened: InvalidEnumTag"), and nor does the port. Thirty-four listings say that something could not be read, by the original's name for the error, and are here
+does not open ("the file can't be opened: InvalidEnumTag"), and nor does the port; and three are what a creation that
+did not finish left (`valid/recover-cut-during-creation--port.v1_cut.db`,
+`valid/recover-without-first-commit--port.before_the_data.db` and its `v1_` twin), which the original's `Database.init`
+begins by emptying, and since `88c63db` a file opened read-only refuses to be cut ("the file can't be opened:
+NonResizable"), in the port as well. Thirty-four listings say that something could not be read, by the original's name for the error, and are here
 like the others: ten of them are of five clones that the freeze hazard left, each as an input and as the expected file
 that is the input byte for byte, where a position that the size has and the tree does not is `InvalidBTreeNode`, and
 eighteen are of the files that the writes through three of those clones leave, which hold the clone still.
@@ -40,5 +44,16 @@ databases of the two `recover-sound-root-header` scripts that open. To make them
         dump "$f" > listing.txt 2> /dev/null
         [ -s listing.txt ] && echo "$(shasum -a 256 < listing.txt | cut -d' ' -f1)  ${f#fixtures/}"
     done > listings/SHA256SUMS
+
+The fixtures of the conformance commit 5fbd20f follow the original to `88c63db`. The whole file was made again on
+2026-12-01, by the loop above, with a `dump` the conformance session built in a side tree, which says of itself `xitdb
+88c63db52169fec4e377cd1904cd6fee97480766, conformance 70605033012f21932723a98bfbd2cf092d0ddc61`. That is the conformance
+repository at 7060503, three commits before 5fbd20f, with the same `src/dump.zig`. Of the 350 lines that were here, 347
+came out the same, the six sorted fixtures' among them, whose bytes changed and whose listings did not, since nothing
+reads the slot that changed. Three are gone: the three files above that a creation left unfinished, which until
+`88c63db` were listed as databases without a first commit, each with one thing that could not be read. Fourteen are new,
+for the databases of the ten scripts added with the pin; three of those say that something could not be read (a hashed
+entry whose slots have a tag no version knows, and the two trees deeper than 64 nodes), so thirty-four listings still
+do. 361 lines in all.
 
 The fixtures' expected files change when the fixtures follow another commit of the original, and this file with them.

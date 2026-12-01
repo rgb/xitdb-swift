@@ -5,8 +5,8 @@ What this package does differently from xitdb in Zig, and what it does the same 
 ## Overview
 
 The port's first rule is that it writes the same bytes: given the same file ID, the same commit IDs and the same operations, it
-produces the same file as the original. The original here is xitdb at the commit the port follows, `274418f`. That is checked
-with 260 conformance scripts. In 162 the file must match byte for byte the one the original writes, or, for the few operations
+produces the same file as the original. The original here is xitdb at the commit the port follows, `88c63db`. That is checked
+with 270 conformance scripts. In 172 the file must match byte for byte the one the original writes, or, for the few operations
 the port deliberately does differently, the one the original writes when it is made to do the same. The other 98 must fail, as
 they do with the original: they check that a runner catches what is wrong.
 
@@ -20,7 +20,7 @@ accepts and leaves the files alone: the port reads every file the original write
 operations that are valid in both: the operations after a join in the same transaction, and ``Cursor/writeIfEmpty(_:)``. For
 each, the port's authors changed the original the same way, on a branch of their own, which the original does not have, and
 these two are the places where the port's files match byte for byte that branch's and not the original's. That branch is
-`fix-findings-v3` of the fork [`rgb/xitdb`](https://github.com/rgb/xitdb/tree/fix-findings-v3), at `6b48d2d`, on `274418f`.
+`fix-findings-v4` of the fork [`rgb/xitdb`](https://github.com/rgb/xitdb/tree/fix-findings-v4), at `33ffffc`, on `88c63db`.
 
 ### Where the original lets data be damaged
 

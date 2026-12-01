@@ -36,8 +36,10 @@ struct OriginalListing {
     /// As the original's tool does, it prints the header from the file's
     /// first twenty bytes as they are, and then opens the file read-only
     /// with the original's `Database.init`, which here is the Zig-shaped
-    /// init: a file cut during its creation opens as a database without a
-    /// first commit, whose root cannot be read, and is listed as that.
+    /// init. A file that an unfinished creation left is not opened: the
+    /// init begins by emptying it, which a file opened to be read refuses
+    /// (until the original's `88c63db` the cut did nothing there, and such
+    /// a file was listed as a database without a first commit).
     ///
     /// - Throws: ``NoListing`` where the tool prints none, a file that
     ///   cannot be opened among them: the tool opens before it prints, so

@@ -82,7 +82,7 @@ import Testing
         }
         #expect(held.subtracting(named).sorted() == [], "files in the folder that nothing names")
         #expect(named.subtracting(held).sorted() == [], "files that are named and are not in the folder")
-        #expect(held.count == 789)
+        #expect(held.count == 823)
     }
 
     /// The manifest was read and every script in it runs, on every storage
@@ -91,8 +91,8 @@ import Testing
     /// kind.
     @Test func everyScriptRuns() {
         let all = ConformanceFixture.all
-        #expect(all.count == 260)
-        #expect(all.filter { $0.mustPass }.count == 162)
+        #expect(all.count == 270)
+        #expect(all.filter { $0.mustPass }.count == 172)
         #expect(all.filter { !$0.mustPass }.count == 98)
 
         // the failing scripts whose description pins the engine error that
@@ -159,14 +159,22 @@ import Testing
 /// The behaviours the port corrects by decision, each with two scripts from
 /// the conformance repository's `tests/port-differs`: one that says what the
 /// Zig original does, which must fail here, and one that says what the port
-/// does, which must pass.
+/// does, which must pass. (Three more were here until the original followed
+/// to `88c63db` and did as the port does: a slot set to nothing read into a
+/// buffer, and a short value streamed from a slot that was overwritten or
+/// has no position. Their scripts are ordinary fixtures now.)
 @Suite struct PortDifferencesTests {
     static let corrections = [
-        ("none-into-buffer", "finding 8: a slot set to nothing read into a buffer is empty"),
         ("stream-none", "finding 21: a slot set to nothing streams as nothing"),
-        ("stream-short-overwritten", "finding 9: a short value streams from the cursor's own slot"),
         ("iterator-past-slice", "finding 26: an iterator stops at the size of a cut-down list"),
-        ("stream-short-no-position", "finding 9: a short key of a sorted set streams from the cursor's own slot"),
+        (
+            "linked-iterator-deeper-than-64",
+            "an iterator over a linked list deeper than 64 nodes ends as a read does, with InvalidBTreeNode"
+        ),
+        (
+            "sorted-iterator-deeper-than-64",
+            "an iterator over a sorted set deeper than 64 nodes ends as a read does, with InvalidBTreeNode"
+        ),
         (
             "iterator-from-key-past-size",
             "the freeze hazard: an iterator from a key whose place is past the size gives nothing"

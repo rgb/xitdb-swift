@@ -1,0 +1,11 @@
+xitdb file: 709 bytes; version 2, hash size 20, hash id "sha1", file id 00000000000000c9
+verify: 3 commits verify, the last ending at the file's end
+  commit 0: ends at 57, id 0000000000000000, root none
+  commit 1: ends at 493, id 68aa825a6a287c8b, root hashMap
+  commit 2: ends at 709, id beca43d3d1502745, root hashMap
+note: the root is not a list of moments; it is dumped as it is
+moment 0: map (4 entries)
+  ·: unreadable: a kvPair where an entry should be: invalidEnumTag
+  e9d71f5ee7c92d6d: uint 2
+  ·: unreadable: a kvPair where an entry should be: invalidEnumTag
+  58e6b3a414a1e090: uint 4

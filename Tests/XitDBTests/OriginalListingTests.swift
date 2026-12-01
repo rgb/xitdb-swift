@@ -24,9 +24,10 @@ import XitDBHashing
 /// `fixtures/valid` and `fixtures/inputs`, and write the SHA-256 of what
 /// each prints; the loop is in `Resources/listings/README.md`. The ones
 /// here were made again whole for the fixtures of the conformance commit
-/// `62ef163`, with a `dump` that says by `dump --version` which commits
-/// it was built from: the original at `274418f`. Every line that was
-/// there before came out the same; that README has the history.
+/// `5fbd20f`, with a `dump` that says by `dump --version` which commits
+/// it was built from: the original at `88c63db`. Every line that was
+/// there before came out the same, but for three files that the
+/// original no longer opens; that README has the history.
 ///
 /// The four samples under `fixtures/samples/haxy` come with their listings,
 /// and `ClientAcceptanceTests` compares those line for line.
@@ -59,9 +60,9 @@ import XitDBHashing
     }
 
     /// Every `.db` under `fixtures/valid` and `fixtures/inputs` has a
-    /// digest, but the five files the original's tool has no listing for,
+    /// digest, but the eight files the original's tool has no listing for,
     /// for which the port has none either, by the tool's own words for
-    /// each: a single byte, too short to have a header, and four that
+    /// each: a single byte, too short to have a header, and seven that
     /// neither opens. The files in which something cannot be read are
     /// among those that have one:
     /// what cannot be read prints as the original's name for the error, so
@@ -75,15 +76,24 @@ import XitDBHashing
                 atPath: fixtures.appendingPathComponent(folder).path)
             paths += names.filter { $0.hasSuffix(".db") }.sorted().map { "\(folder)/\($0)" }
         }
-        #expect(paths.count == 355)
+        #expect(paths.count == 369)
 
         // The files the original's tool prints no listing for, with what it
-        // says instead: a single byte, and the four in which the root header
+        // says instead: a single byte; the four in which the root header
         // names a trailer whose root slot has a tag no version knows, which
         // neither the original nor the port opens (the fixtures of the
-        // conformance commit 62ef163).
+        // conformance commit 62ef163); and the three that an unfinished
+        // creation left. The tool opens a file read-only with the
+        // original's `Database.init`, which begins by emptying what such a
+        // creation left, and since `88c63db` a read-only file refuses to be
+        // cut, where until then the cut did nothing and the file was listed
+        // as a database without a first commit.
         let unopened = "the file can't be opened: InvalidEnumTag"
+        let uncut = "the file can't be opened: NonResizable"
         let noListing = [
+            "valid/recover-cut-during-creation--port.v1_cut.db": uncut,
+            "valid/recover-without-first-commit--port.before_the_data.db": uncut,
+            "valid/recover-without-first-commit--port.v1_before_the_data.db": uncut,
             "valid/recovery-cut-during-creation-read-only.db": "too short to be a database",
             "valid/recover-sound-root-header--port.c2.db": unopened,
             "valid/recover-sound-root-header--port.c2_ignoring.db": unopened,
@@ -116,7 +126,12 @@ import XitDBHashing
         // position that the size has and the tree does not is
         // `InvalidBTreeNode` in both. So are the eighteen files that the
         // writes through three of those clones leave (the fixtures of the
-        // conformance commit 0aa572e): each holds such a clone still.
+        // conformance commit 0aa572e): each holds such a clone still. And
+        // three made by hand since the original followed to `88c63db`: a
+        // hashed entry whose slots have a tag no version knows, and a
+        // linked list and a sorted map with a tree of 65 nodes, a node that
+        // is its own child and a branch with no children, each of which
+        // both refuse to read by position with `InvalidBTreeNode`.
         #expect(
             withErrors == [
                 "inputs/linked-counts-above-leaves.db",
@@ -124,6 +139,7 @@ import XitDBHashing
                 "inputs/linked-header-above-tree.db",
                 "inputs/sorted-counts-above-leaves.db",
                 "inputs/sorted-header-above-tree.db",
+                "valid/hash-map-pair-invalid-tag.db",
                 "valid/linked-counts-above-leaves-writes.db",
                 "valid/linked-counts-above-leaves-writes.get_at_21.db",
                 "valid/linked-counts-above-leaves-writes.get_at_24.db",
@@ -139,18 +155,17 @@ import XitDBHashing
                 "valid/linked-counts-below-leaves-writes--port.remove_at_39.db",
                 "valid/linked-counts-below-leaves-writes--port.slice_at_39.db",
                 "valid/linked-counts-below-leaves.db",
+                "valid/linked-deeper-than-64.db",
                 "valid/linked-header-above-tree-writes--port.db",
                 "valid/linked-header-above-tree-writes--port.get_at_30.db",
                 "valid/linked-header-above-tree-writes--port.insert_at_31.db",
                 "valid/linked-header-above-tree-writes--port.remove_at_30.db",
                 "valid/linked-header-above-tree-writes--port.slice_at_30.db",
                 "valid/linked-header-above-tree.db",
-                "valid/recover-cut-during-creation--port.v1_cut.db",
-                "valid/recover-without-first-commit--port.before_the_data.db",
-                "valid/recover-without-first-commit--port.v1_before_the_data.db",
                 "valid/recovery-cut-during-creation.db",
                 "valid/replicate-failed-first-sync.left_behind.db",
                 "valid/sorted-counts-above-leaves.db",
+                "valid/sorted-deeper-than-64.db",
                 "valid/sorted-header-above-tree.db",
                 "valid/write-if-empty-emptied-slot.db",
             ])

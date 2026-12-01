@@ -1,0 +1,17 @@
+xitdb file: 55231 bytes; version 2, hash size 20, hash id "sha1", file id 00000000000000cb
+verify: 3 commits verify, the last ending at the file's end
+  commit 0: ends at 57, id 0000000000000000, root none
+  commit 1: ends at 28519, id 550807a8588bf1c4, root hashMap
+  commit 2: ends at 55231, id aaacf06c228622f6, root hashMap
+note: the root is not a list of moments; it is dumped as it is
+moment 0: map (5 entries)
+  05019ac2b987aa33: sorted set (3)
+    "a": empty
+    "b": empty
+    "c": empty
+  5d2432d4636d257e: sorted set (2)
+    ·: unreadable: the iteration failed: invalidBTreeNode
+  3dde59ff3d79fc23: sorted set (2)
+    ·: unreadable: the iteration failed: invalidBTreeNode
+  ad87109bfff0765f: sorted set (2)
+  004550065a3e4fa6: bytes 28086 0x68616e642d6d616465206e6f6465733a00000000000000020000000000000150000000000000000200000000000002f200000000000000020000000000006b72… (64 of 28086)

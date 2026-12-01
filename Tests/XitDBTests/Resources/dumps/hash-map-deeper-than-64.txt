@@ -1,0 +1,12 @@
+xitdb file: 29067 bytes; version 2, hash size 64, hash id "deep", file id 00000000000000c7
+verify: 6 commits verify, the last ending at the file's end
+  commit 0: ends at 57, id 0000000000000000, root none
+  commit 1: ends at 9903, id 0bb071887300862e, root hashMap
+  commit 2: ends at 10163, id b7cb1412f5639f51, root hashMap
+  commit 3: ends at 28711, id b50dfaf31caef2c0, root hashMap
+  commit 4: ends at 28889, id 0173a38e3c034c93, root hashMap
+  commit 5: ends at 29067, id 8e1f83c794b049d4, root hashMap
+note: the root is not a list of moments; it is dumped as it is
+moment 0: map (2 entries)
+  1777777777777777: uint 3
+  2222222222222222: uint 2

@@ -44,7 +44,7 @@ import XitDBHashing
     /// `Resources/dumps`, which `scripts/pin-dumps.sh` writes.
     @Test func everyFixtureDumpsAsPinned() throws {
         let fixtures = try Self.files("fixtures/valid", suffix: ".db")
-        #expect(fixtures.count == 341)
+        #expect(fixtures.count == 355)
         let dumps = try Self.resources().appendingPathComponent("dumps")
         for fixture in fixtures {
             let name = fixture.deletingPathExtension().lastPathComponent
@@ -517,8 +517,13 @@ import XitDBHashing
     /// the original wrote at `6b93af1`, has that input's commits before its
     /// own: they were made before the script began, and the scan finds
     /// them, or as many as the script left. One of those ends on a file of
-    /// one byte, which has no header to scan by.
+    /// one byte, which has no header to scan by. And one script's own
+    /// database ends as a full copy of another's, which was loaded from an
+    /// input: its commits at the end are that input's and none of its own.
     @Test func verifiedCommitsMatchTheSidecars() throws {
+        // The script whose own database is last replaced whole, by a sync
+        // from 0, with the bytes of a database loaded from an input.
+        let copiedWholeFrom = ["replicate-copy-too-short": "v1-new"]
         let folder = try Self.resources().appendingPathComponent("fixtures/valid")
         var checked = 0
         var fromInputs: [String] = []
@@ -541,6 +546,11 @@ import XitDBHashing
                 before += try Database.verifiedCommits(in: MemoryStorage(bytes: bytes)).map(Self.text)
             }
             if !before.isEmpty { fromInputs.append(name) }
+            if let input = copiedWholeFrom[name] {
+                let bytes = try Self.bytes(try Self.resources().appendingPathComponent("fixtures/inputs/\(input).db"))
+                before = try Database.verifiedCommits(in: MemoryStorage(bytes: bytes)).map(Self.text)
+                try #require(!before.isEmpty, comment)
+            }
             let bytes = try Self.bytes(folder.appendingPathComponent("\(name).db"))
             if name == "recovery-cut-during-creation-read-only" {
                 #expect(bytes.count == 1)
@@ -566,7 +576,7 @@ import XitDBHashing
             if commits.count == 1 { withOneCommit.append(name) }
             checked += 1
         }
-        #expect(checked == 161, "every fixture with a sidecar but the one that ends on one byte")
+        #expect(checked == 171, "every fixture with a sidecar but the one that ends on one byte")
         #expect(
             fromInputs.sorted() == [
                 "linked-counts-above-leaves", "linked-counts-above-leaves-writes", "linked-counts-below-leaves",
@@ -579,17 +589,18 @@ import XitDBHashing
                 "version-1-write",
             ])
         // Every other script commits after its database's first commit.
-        // These five end on a database that has only that one: two
+        // These six end on a database that has only that one: two
         // recoveries that cut back to it, of a file cut during its creation
         // and of one a copy left without a first commit; a version 1 input
-        // cut during creation; and the two scripts of the recovery that
+        // cut during creation; the two scripts of the recovery that
         // keeps to a sound root header, whose own database is left new and
-        // whose cases are in databases beside it.
+        // whose cases are in databases beside it; and the replica that ends
+        // as a full copy of a new version 1 database, the smallest there is.
         #expect(
             withOneCommit.sorted() == [
                 "recover-cut-during-creation--port", "recover-sound-root-header--port",
                 "recover-sound-root-header-version-1--port", "recover-without-first-commit--port",
-                "recovery-cut-during-creation",
+                "recovery-cut-during-creation", "replicate-copy-too-short",
             ])
 
         // Three of them, as their scripts leave them.
