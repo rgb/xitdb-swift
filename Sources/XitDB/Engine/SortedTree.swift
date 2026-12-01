@@ -510,10 +510,15 @@ extension Database {
                 )
             } else {
                 // Overflow: two branches; the new sibling's separator is the
-                // one its first child had.
+                // one its first child had. That separator moves up, and the
+                // sibling's own first separator slot, which nothing reads,
+                // is left empty, as the original leaves it since `88c63db`:
+                // until then both wrote a copy of the separator there. These
+                // are bytes of the file, nine of them at each such split.
                 let leftCount = BTree.splitCount
                 let left = entries.node(.branch, from: 0, to: leftCount)
-                let right = entries.node(.branch, from: leftCount, to: entries.count)
+                var right = entries.node(.branch, from: leftCount, to: entries.count)
+                right.setSeparator(Slot(), at: 0)
                 let separator = entries.separators[leftCount]
                 let leftPtr = try writeNodeVersion(left, oldPtr: frame.position, frozenAt: frozenAt)
                 let rightPtr = try appendNode(right)
