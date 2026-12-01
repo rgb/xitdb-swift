@@ -314,7 +314,7 @@ public final class Database {
     /// the next sync to replace. Where the storage cannot be emptied
     /// because its file was opened to be read, the cut is refused, and so
     /// is the opening, with the storage's error, as the original refuses
-    /// it since `88c63db`; until then both left an unfinished creation
+    /// it since `2b8a980`; until then both left an unfinished creation
     /// there and opened it as a database without a first commit.
     /// ``init(opening:hashSize:)`` refuses such a file with errors of its
     /// own, and cuts nothing.

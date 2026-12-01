@@ -8,21 +8,21 @@
 # another toolchain, processor or major version of the system.
 toolchain: swift-driver version: 1.168.6 Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)
 system: macOS 27.2.1 (26B131), Apple M4
-map_insert write 3348.9
-map_insert read 2165.1
-map_insert iterate 1821.7
-list_append write 2628.5
-list_append read 1425.0
-list_append iterate 387.7
-linked_append write 30065.4
-linked_append read 3634.9
-linked_append iterate 512.2
-sorted_insert write 40046.0
-sorted_insert read 13503.7
-sorted_insert iterate 1789.2
-map_compact write 24506.5
+map_insert write 3352.1
+map_insert read 2168.9
+map_insert iterate 1816.2
+list_append write 2651.3
+list_append read 1431.0
+list_append iterate 386.2
+linked_append write 29858.7
+linked_append read 3633.9
+linked_append iterate 509.0
+sorted_insert write 40130.2
+sorted_insert read 13529.5
+sorted_insert iterate 1791.0
+map_compact write 24506.4
 mapped_map_insert read 2320.7
 mapped_list_append read 1759.2
-mapped_map_typed read 11821.1
+mapped_map_typed read 11820.6
 snapshot_mapped_list_append read 2126.1
-snapshot_list_append read 1586.2
+snapshot_list_append read 1586.1

@@ -32,7 +32,7 @@ enum BTree {
     /// deeper than this is a damaged file.
     ///
     /// It is the original's `MAX_BTREE_DEPTH`, counted as the original
-    /// counts it since `88c63db`: a descent reads this many nodes at most,
+    /// counts it since `c126134`: a descent reads this many nodes at most,
     /// the root the first of them, so the deepest leaf that is read is the
     /// 64th node down, and a 64th node that is still a branch is where a
     /// descent ends with ``XitDBError/invalidBTreeNode``. (Until then the

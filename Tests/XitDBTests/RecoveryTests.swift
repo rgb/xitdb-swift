@@ -373,7 +373,7 @@ import Testing
     /// a file: the recovery has those bytes to cut, a file opened to be
     /// read cannot be cut, and the system's refusal is the recovery's
     /// error, with the file as it was. (Until the original refused such a
-    /// cut, at `88c63db`, the cut did nothing and the recovery opened the
+    /// cut, at `2b8a980`, the cut did nothing and the recovery opened the
     /// file with the bytes still there.)
     @Test(arguments: [false, true])
     func aSoundRootHeaderWithBytesPastItFailsAtTheCut(buffered: Bool) throws {

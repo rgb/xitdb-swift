@@ -162,6 +162,9 @@ A word is matched as it is written, capitals included, and one that names no cas
 writes is the raw value, never what a case prints. `allCases` has a type's cases in the order declared, for a program's
 help text or for a test that runs each.
 
+Each of the four is `Codable`, coded as its word and nothing more, so a settings type that holds one is `Codable` with
+nothing written, and a word that names no case fails the decoding.
+
 No lock has no word. It is not a case: a storage is opened with `nil` for it. A program that reads its lock from text
 gives "no lock" a word of its own and looks for that word first. And `Durability(rawValue:)` gives an optional, beside
 which `.none` is the optional's own: write `Durability.none` in full where a level that may be missing is compared.

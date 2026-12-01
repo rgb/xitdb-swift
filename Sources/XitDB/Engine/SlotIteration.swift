@@ -567,7 +567,7 @@ struct SlotIterator {
                 // The block is charged to the walk once it has been read,
                 // so that nothing has moved when the read fails: a walk
                 // called again after an error gives that error again,
-                // every time, as the original's does since `88c63db`,
+                // every time, as the original's does since `595ebcb`,
                 // and goes on from the same place once the read succeeds.
                 blocksLeft &-= 1
                 push(Level(position: position, block: block, index: 0))

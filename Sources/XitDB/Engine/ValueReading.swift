@@ -49,7 +49,7 @@ extension DatabaseReader {
     /// Reads the byte array a slot holds into `buffer`.
     ///
     /// An empty slot reads as no bytes, whatever the buffer's size, as the
-    /// allocating read gives no bytes. (Until `88c63db` Zig reported the
+    /// allocating read gives no bytes. (Until `2b8a980` Zig reported the
     /// end of the stream there unless the buffer was empty; since then its
     /// two reads agree, as these two always did.)
     ///

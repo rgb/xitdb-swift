@@ -130,7 +130,9 @@ public enum WritableData: Sendable {
 
     /// Whether this is a slot with one of the trees' own tags, `index`,
     /// `kvPair` or `sortedKvPair`, which a value may not carry: such a slot
-    /// in a value builds a tree the engine cannot read. A write
+    /// in a value makes a tree that says what is not so (a pair's slot over
+    /// another key's entry loses that key; an index block's slot in its own
+    /// block sends a lookup round until `keyOffsetExceeded`). A write
     /// checks it before anything else runs.
     var isStructuralSlot: Bool {
         if case .slot(let given?) = self {

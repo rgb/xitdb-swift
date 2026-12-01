@@ -272,6 +272,39 @@ final class ReadingWindow: ReadableStorage {
         #expect(throws: Never.self) { try ReadOnlyDatabase(opening: MemoryStorage(bytes: good), hashing: SHA256.self) }
     }
 
+    /// A file that a creation left unfinished, opened through the public
+    /// door, by its path and by a storage first: it is refused with the
+    /// error a ``Database`` gives for opening the same bytes, at each of the
+    /// five places a creation can stop, in both format versions, and the
+    /// file is as it was, since a reader cuts nothing. (The original,
+    /// since `2b8a980`, refuses such a file opened read-only at the cut its
+    /// opening begins with, `NonResizable`, or with `EndOfStream` where the
+    /// header is not whole: the errors differ, and the Differences page
+    /// says so.)
+    @Test(arguments: FormatVersion.allCases)
+    func aFileAnUnfinishedCreationLeftIsRefusedAndLeftAsItWas(version: FormatVersion) throws {
+        let cases = try FirstCommitTests.unfinishedCreations(version)
+        #expect(cases.count == 5)
+        for (what, bytes, error) in cases {
+            let directory = try TemporaryDirectory()
+            try writeBytes(try FileStorage(path: directory.path(), access: .create, durability: .none), bytes, at: 0)
+            #expect(throws: error, "\(what): by the path") {
+                _ = try ReadOnlyDatabase(path: directory.path(), hashSize: 20)
+            }
+            #expect(throws: error, "\(what): by the path, the hash size not said") {
+                _ = try ReadOnlyDatabase(path: directory.path())
+            }
+            #expect(throws: error, "\(what): by a storage") {
+                _ = try ReadOnlyDatabase(opening: try ReadOnlyFileStorage(path: directory.path()), hashSize: 20)
+            }
+            #expect(throws: error, "\(what): by a storage through a map") {
+                _ = try ReadOnlyDatabase(
+                    opening: try ReadOnlyFileStorage(path: directory.path(), reading: .memoryMap), hashSize: 20)
+            }
+            #expect(try directory.contents() == bytes, "\(what)")
+        }
+    }
+
     /// The committed size of the database of the test above after its
     /// first commit of its own: where its file is cut back to when its
     /// second is damaged.

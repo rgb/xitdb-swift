@@ -3,7 +3,7 @@ import Testing
 @testable import XitDB
 
 /// How deep a tree is followed (brief 39, entry 2): 64 nodes, the root the
-/// first of them, as the original follows one since `88c63db`
+/// first of them, as the original follows one since `c126134`
 /// (`MAX_BTREE_DEPTH`). A tree whose leaf is the 64th node down is read
 /// and written; one whose 64th node is still a branch is refused with
 /// ``XitDBError/invalidBTreeNode`` by every read, write and walk. Until

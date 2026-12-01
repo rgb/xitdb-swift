@@ -203,7 +203,7 @@ import Testing
     }
 
     /// A slot set to nothing reads as no bytes, into a buffer too, as the
-    /// original reads it since `88c63db`. Until then Zig's read into a
+    /// original reads it since `2b8a980`. Until then Zig's read into a
     /// buffer reported the end of the stream there, while its allocating
     /// read gave no bytes (finding 8 of the director's list of Zig
     /// behaviours to correct, which the original has since corrected).

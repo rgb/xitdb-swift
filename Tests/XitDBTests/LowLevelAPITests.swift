@@ -24,7 +24,7 @@ import Testing
 // The port also has the tests that the fix branch of the Zig original (`xitdb-fixes`) added to this function,
 // in the places that branch's test.zig has them. They pin three read behaviours that the Swift port has from
 // the start (findings 8, 9 and 21 of the director's list of Zig behaviours to correct; the original corrected
-// 8 and 9 itself at `88c63db`, and still refuses to stream a slot set to nothing); the line numbers are
+// 8 and 9 itself at `2b8a980`, and still refuses to stream a slot set to nothing); the line numbers are
 // those of the fix branch's test.zig at its commit d6f3fee:
 //
 // - 1672-1695, after "write bar -> shortstr" (commit 1486fbf): a reader gives the value its cursor was made

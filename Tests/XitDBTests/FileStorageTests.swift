@@ -95,7 +95,7 @@ import Testing
     /// rejects a write at once and with the same error. Zig's buffered file
     /// accepts the write into its buffer and fails only when it flushes.
     /// A request to shorten it is refused too, by the system, whose answer
-    /// is carried, as the original carries it since `88c63db`; until then
+    /// is carried, as the original carries it since `2b8a980`; until then
     /// both took the request and did nothing.
     /// (No client holds such a storage: a file opened to be read is a
     /// `ReadOnlyFileStorage`, which has no write. The mode is the engine's,

@@ -18,7 +18,10 @@ enum TreeNodeHeader {
     /// - Throws: in the order Zig checks: `endOfStream` if there is no kind
     ///   byte, `invalidBTreeNodeKind` if it is neither leaf nor branch,
     ///   `endOfStream` if there is no count byte, `invalidBTreeNode` if the
-    ///   count is more than sixteen.
+    ///   count is more than sixteen. Since `88c63db` Zig's same check also
+    ///   refuses a branch with no children. Here that is refused where a
+    ///   branch is used and not in this decoder: by every descent, by the
+    ///   compactor, and where a node is read to be merged.
     static func decode(_ bytes: Span<UInt8>) throws(XitDBError) -> (kind: BTreeNodeKind, num: UInt8) {
         try bytes.requireBytes(1, at: 0)
         guard let kind = BTreeNodeKind(rawValue: bytes[0]) else { throw .invalidBTreeNodeKind }

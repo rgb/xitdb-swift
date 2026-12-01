@@ -85,7 +85,7 @@ import XitDBHashing
         // conformance commit 62ef163); and the three that an unfinished
         // creation left. The tool opens a file read-only with the
         // original's `Database.init`, which begins by emptying what such a
-        // creation left, and since `88c63db` a read-only file refuses to be
+        // creation left, and since `2b8a980` a read-only file refuses to be
         // cut, where until then the cut did nothing and the file was listed
         // as a database without a first commit.
         let unopened = "the file can't be opened: InvalidEnumTag"

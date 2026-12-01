@@ -93,8 +93,8 @@ extension Database {
         var slot: Slot
         switch data {
         case .slot(let given):
-            // The trees' own tags: a value with one of them builds a tree
-            // the engine cannot read.
+            // The trees' own tags: a value with one of them makes a tree
+            // that says what is not so, a key lost or a lookup sent round.
             if let given, given.tag == .index || given.tag == .kvPair || given.tag == .sortedKvPair {
                 throw .structuralSlot
             }

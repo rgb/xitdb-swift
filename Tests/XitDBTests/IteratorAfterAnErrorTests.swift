@@ -28,7 +28,7 @@ private final class FailingBytes: ReadableStorage {
 }
 
 /// An iterator called again after an error (brief 39, entry 3). The
-/// original's gives the same error every time since `88c63db`, where it
+/// original's gives the same error every time since `595ebcb`, where it
 /// gave the error a few times and then the end; the port's never gave the
 /// end or a later element, but it charged a block to the walk's allowance
 /// before reading it, so a walk of a linked array list, a hash map or a

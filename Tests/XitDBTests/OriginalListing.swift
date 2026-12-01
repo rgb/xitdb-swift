@@ -38,7 +38,7 @@ struct OriginalListing {
     /// with the original's `Database.init`, which here is the Zig-shaped
     /// init. A file that an unfinished creation left is not opened: the
     /// init begins by emptying it, which a file opened to be read refuses
-    /// (until the original's `88c63db` the cut did nothing there, and such
+    /// (until the original's `2b8a980` the cut did nothing there, and such
     /// a file was listed as a database without a first commit).
     ///
     /// - Throws: ``NoListing`` where the tool prints none, a file that

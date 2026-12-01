@@ -335,8 +335,12 @@ public enum XitDBError: Error, Sendable {
 
     /// A slot whose tag is `index`, `kvPair` or `sortedKvPair` was given to
     /// write as a value. Those tags are the trees' own; such a slot in a
-    /// value builds a tree the engine cannot read. The slot of a cursor from
-    /// a map's iterator is one: write the slot of the entry's value instead.
+    /// value makes a tree that says what is not so, as it does in the
+    /// original, which takes the write: a pair's slot written over another
+    /// key's entry loses that key, and an index block's slot written into
+    /// its own block sends a lookup round until ``keyOffsetExceeded``. The
+    /// slot of a cursor from a map's iterator is one: write the slot of the
+    /// entry's value instead.
     case structuralSlot
 
     /// A write in a transaction that an earlier operation poisoned: that

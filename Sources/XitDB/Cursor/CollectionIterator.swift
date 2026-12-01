@@ -47,8 +47,10 @@ public struct CollectionIterator {
     ///
     /// - Throws: ``XitDBError/keyOffsetExceeded``,
     ///   ``XitDBError/maxShiftExceeded`` or ``XitDBError/invalidBTreeNode``
-    ///   if the collection is deeper than a hash map, an array list of
-    ///   its size or a linked array list can be, and
+    ///   if the collection is deeper than its kind can be (a tree more
+    ///   than 64 nodes), or if the walk would enter more blocks than the
+    ///   file has room for, in a hash map or a sorted tree, or than the
+    ///   elements it has given allow, in a linked array list; and
     ///   ``XitDBError/invalidEnumTag`` or ``XitDBError/endOfStream`` if
     ///   part of it cannot be read. Only a damaged file causes these.
     ///   ``XitDBError/staleCursor`` if the iterator was made through a

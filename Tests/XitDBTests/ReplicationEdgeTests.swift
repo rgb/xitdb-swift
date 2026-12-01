@@ -240,7 +240,7 @@ private struct AskedSource: ByteSource {
 
         // a start and a count whose end no position can be is no range: it
         // is refused before anything is touched and before the source is
-        // asked for a byte, as the original refuses it since `88c63db`
+        // asked for a byte, as the original refuses it since `2b8a980`
         // (until then the port took the count and wrote what came past the
         // committed size, until the source ran out)
         var unasked = AskedSource()

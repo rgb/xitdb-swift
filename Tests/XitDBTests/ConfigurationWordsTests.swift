@@ -14,8 +14,10 @@ import XitDBHashing
 /// that is renamed has to keep its word, and this is where a changed word
 /// fails. What is held beside them: each word gives its case and no other
 /// word gives one; `allCases` has every case once, in the order declared;
-/// no lock has no word; and a storage opened with choices read from text is
-/// the storage those choices name.
+/// no lock has no word; a storage opened with choices read from text is
+/// the storage those choices name; and, since 0.7.0, each of the four is
+/// `Codable`, coded as its word and from it, a word that names no case
+/// refused by the decoder.
 @Suite struct ConfigurationWordsTests {
     /// The words of each type, in the order its cases are declared.
     @Test func theElevenWordsAreTheirCasesNames() {
@@ -23,6 +25,79 @@ import XitDBHashing
         #expect(Durability.allCases.map(\.rawValue) == ["none", "ordered", "full"])
         #expect(FileLock.allCases.map(\.rawValue) == ["shared", "exclusive"])
         #expect(FileReading.allCases.map(\.rawValue) == ["fileCalls", "memoryMap", "memoryMapReadAhead"])
+    }
+
+    // MARK: Codable, as the word
+
+    /// What a type's cases are coded as and from, through Foundation's
+    /// JSON coders: each case as its word and from it, and a word that
+    /// names no case refused by the decoder with its own error. The coders
+    /// are Foundation's because that is what a program's settings go
+    /// through and the tests may import it; the conformance itself is the
+    /// standard library's, and the library imports nothing for it.
+    private func codedAsItsWords<Choice>(_ type: Choice.Type, _ words: [String]) throws
+    where Choice: Codable & CaseIterable & Equatable & RawRepresentable, Choice.RawValue == String {
+        let cases = Array(Choice.allCases)
+        try #require(cases.count == words.count)
+        for (choice, word) in zip(cases, words) {
+            let coded = try JSONEncoder().encode([choice])
+            #expect(String(decoding: coded, as: UTF8.self) == "[\"\(word)\"]", "\(type)")
+            #expect(try JSONDecoder().decode([Choice].self, from: Data("[\"\(word)\"]".utf8)) == [choice], "\(type)")
+        }
+        // A word that names no case, a case's word in other capitals, and
+        // what is no word at all: each is refused, by the decoder's error.
+        for text in ["[\"no-such-word\"]", "[\"\(words[0].uppercased())\"]", "[\"\"]", "[0]", "[null]"] {
+            #expect(throws: DecodingError.self, "\(type): \(text)") {
+                _ = try JSONDecoder().decode([Choice].self, from: Data(text.utf8))
+            }
+        }
+    }
+
+    /// Each of the four is `Codable`, coded as its raw value, the word.
+    /// The words are written out here once more and not taken from the
+    /// types.
+    @Test func eachCaseIsCodedAsItsWordAndFromIt() throws {
+        try codedAsItsWords(FileAccess.self, ["readWrite", "create", "truncate"])
+        try codedAsItsWords(Durability.self, ["none", "ordered", "full"])
+        try codedAsItsWords(FileLock.self, ["shared", "exclusive"])
+        try codedAsItsWords(FileReading.self, ["fileCalls", "memoryMap", "memoryMapReadAhead"])
+    }
+
+    /// A settings type that holds the four is `Codable` with nothing
+    /// written: its JSON has the words, it comes back equal, a lock left
+    /// out or null is no lock, and a word that names no case fails the
+    /// whole decoding.
+    @Test func aSettingsTypeThatHoldsTheFourIsCodableWithNothingWritten() throws {
+        struct Settings: Codable, Equatable {
+            var access: FileAccess
+            var durability: Durability
+            var lock: FileLock?
+            var reading: FileReading
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let settings = Settings(access: .create, durability: .ordered, lock: .exclusive, reading: .memoryMapReadAhead)
+        let coded = try encoder.encode(settings)
+        #expect(
+            String(decoding: coded, as: UTF8.self)
+                == #"{"access":"create","durability":"ordered","lock":"exclusive","reading":"memoryMapReadAhead"}"#)
+        #expect(try JSONDecoder().decode(Settings.self, from: coded) == settings)
+
+        let unlocked = Settings(access: .readWrite, durability: Durability.none, lock: nil, reading: .fileCalls)
+        #expect(
+            String(decoding: try encoder.encode(unlocked), as: UTF8.self)
+                == #"{"access":"readWrite","durability":"none","reading":"fileCalls"}"#)
+        for text in [
+            #"{"access":"readWrite","durability":"none","reading":"fileCalls"}"#,
+            #"{"access":"readWrite","durability":"none","lock":null,"reading":"fileCalls"}"#,
+        ] {
+            #expect(try JSONDecoder().decode(Settings.self, from: Data(text.utf8)) == unlocked)
+        }
+        #expect(throws: DecodingError.self) {
+            _ = try JSONDecoder().decode(
+                Settings.self,
+                from: Data(#"{"access":"readWrite","durability":"none","lock":"none","reading":"fileCalls"}"#.utf8))
+        }
     }
 
     /// Each case by its own line: the word it gives, and the case its word

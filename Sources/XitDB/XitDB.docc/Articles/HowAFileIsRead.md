@@ -68,8 +68,8 @@ in: whether the file fits is the machine's, and whether it is read by key or wal
 
 | | The file fits in memory | The file does not fit |
 |---|---|---|
-| **Read by key** | Either. `.memoryMap` costs only while the file is brought in: 1,623,000 reads a second on one thread against 1,746,000 (Mac), 1,594,000 against 1,658,000 (container), and over the first twenty seconds 771,000 against 1,098,000 (runner). | **`.memoryMap`.** Left to read ahead under a limit of half the file, 269 reads a second against 35,561, and 132 against 22,782 under a quarter (runner); 1,506 against 253,876 under half (container). |
-| **Walked in file order** | **`.memoryMapReadAhead`.** A cold walk of the list took 1.35 s against 1.94 (Mac), 0.19 against 0.72 (container), 0.57 against 6.76 (runner). By file calls it took 2.37 s (Mac) and 1.41 (container). Warm the maps are alike, 0.16 s on the Mac. | No one value serves both. A program that only walks takes `.memoryMapReadAhead`, 0.70 s a walk against 6.40 under half the file (runner). One that also reads by key takes `.memoryMap` and pays at every walk, which never finds its pages in memory. |
+| **Read by key** | Either. `.memoryMap` costs only while the file is brought in: 1,623,000 reads a second on one thread against 1,746,000 (Mac), 1,594,000 against 1,658,000 (container), and over the first twenty seconds 862,000 against 1,160,000 (runner). | **`.memoryMap`.** Left to read ahead under a limit of half the file, 268 reads a second against 35,863, and 128 against 23,011 under a quarter (runner); 1,506 against 253,876 under half (container). |
+| **Walked in file order** | **`.memoryMapReadAhead`.** A cold walk of the list took 1.35 s against 1.94 (Mac), 0.19 against 0.72 (container), 0.70 against 6.34 (runner). By file calls it took 2.37 s (Mac), 1.41 (container) and 4.93 (runner). Warm the maps are alike, 0.16 s on the Mac. | No one value serves both. A program that only walks takes `.memoryMapReadAhead`, 0.65 s a walk against 6.10 under half the file (runner). One that also reads by key takes `.memoryMap` and pays at every walk, which never finds its pages in memory. |
 
 So `.memoryMap` is the one to take unless the database is known to fit and to be walked: its worst case is a tax on a
 cold walk, the other's is a cliff. In doubt take `.memoryMap`, whose price is a cold walk in file order and which does
@@ -79,9 +79,9 @@ not collapse when the file outgrows memory. The stream of committed bytes that f
 The Mac's and the container's figures are of this release, taken on 2026-11-18; "under half" is a container held to half
 the file's size in memory. The container's cold page comes from the Mac's memory, so its cold reads are not a disk's.
 The runner is Linux in a virtual machine on a Ryzen 7 PRO 5750GE, 4 processors, 7.9 GB, ext4 on a virtual disk that
-reads ahead by 8 MB, in a container with no limit and held to half and to a quarter of the file, measured on 2026-11-17
-before this release's last change to the read path. No Linux machine with a disk of its own has been measured: there a
-cold walk through `.memoryMap` waits for the device at every page and may cost more than the twelve times seen, and a
+reads ahead by 8 MB, in a container with no limit and held to half and to a quarter of the file, measured on 2026-12-01
+on this release's code. No Linux machine with a disk of its own has been measured: there a cold walk through
+`.memoryMap` waits for the device at every page and may cost more than the nine to eleven times seen, and a
 disk that reads ahead by 128 KB may make the cliff lower than the hundredfold seen. The direction of the table does not
 depend on either; its numbers do.
 
@@ -89,9 +89,8 @@ A compaction of the database itself does not pay `.memoryMap`'s price. For its l
 mapping of the file, left to the system's reading ahead, while its own map stays as it was told for the readers beside
 it. It reads the same bytes, and takes the file's length in address space a second time while it runs. The list above,
 compacted cold into a new file, took 2.39 s through `.memoryMap` and as long through `.memoryMapReadAhead`, against 3.92
-s by file calls (Mac); 0.96 s, 0.89 and 2.16 (container). Before this release's last change, on the runner and with no
-second mapping, the map read in no order took 10.9 s, against 8.9 by file calls and 4.9 through the map that reads
-ahead. A compaction of a ``SnapshotDatabase`` has no second mapping: it reads through the snapshot's map, as that map
+s by file calls (Mac); 0.96 s, 0.89 and 2.16 (container); 2.35 s, 2.17 and 7.10 (runner). A compaction of a
+``SnapshotDatabase`` has no second mapping: it reads through the snapshot's map, as that map
 was told, and pays the price, so a server compacts a snapshot of a reader of its own opened with `.memoryMapReadAhead`,
 as <doc:Compaction> shows.
 

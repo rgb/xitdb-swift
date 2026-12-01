@@ -261,7 +261,7 @@ import Testing
     /// the file, and a file opened to be read cannot be cut: the system
     /// refuses, with EINVAL on macOS and on Linux, and that is the error,
     /// the file left as it was. The Zig-shaped init does what the
-    /// original's does there since `88c63db`: it fails at the same cut,
+    /// original's does there since `2b8a980`: it fails at the same cut,
     /// where until then the cut did nothing and the file came back as a
     /// database without a first commit.
     @Test(arguments: FormatVersion.allCases)
@@ -563,7 +563,7 @@ import Testing
     /// size, and a count too small for the smallest database of the
     /// version the incoming header names, its headers and one trailer,
     /// each leave the replica exactly as it was. The last is the
-    /// original's rule since `88c63db`: before it, and here until then, a
+    /// original's rule since `2b8a980`: before it, and here until then, a
     /// count from the headers up was taken, the replica emptied for it,
     /// and the copy failed on its trailer.
     @Test(arguments: StorageKind.allCases, FormatVersion.allCases)

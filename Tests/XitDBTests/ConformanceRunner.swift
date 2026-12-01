@@ -742,7 +742,7 @@ final class ScriptRunner {
         // reports as WriteFailed. A cut that the system refuses, as it
         // refuses one of a file opened to be read, with `EINVAL` on macOS
         // and on Linux, is what Zig's file reports as NonResizable since
-        // `88c63db`; no other call of a script's gets that number from
+        // `2b8a980`; no other call of a script's gets that number from
         // the system.
         case .storageFailure(let number): number == EINVAL ? "NonResizable" : "WriteFailed"
         // Nothing a script runs gives the database a type of the script's

@@ -422,7 +422,7 @@ import Testing
     /// 9; its `71ee0cf` gave a position only to the key of a set's own
     /// entry). The port streams a short value from the cursor's own slot
     /// wherever the cursor came from, so the key reads with a reader here
-    /// as it does through the set; and since `88c63db` so does the
+    /// as it does through the set; and since `2b8a980` so does the
     /// original.
     @Test(arguments: storageKinds)
     func aSetsShortKeyStreamsThroughAMapOverTheSet(kind: StorageKind) throws {

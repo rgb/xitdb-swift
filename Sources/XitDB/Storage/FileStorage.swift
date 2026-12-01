@@ -7,7 +7,10 @@
 /// it: `FileAccess(rawValue: "create")` is ``create``, and a word that
 /// names no case gives `nil`. The three words are kept: a case that is
 /// renamed keeps its word. `allCases` has the cases in the order declared.
-public enum FileAccess: String, Sendable, CaseIterable {
+/// It is `Codable`, coded as that word and nothing more, so a settings type
+/// that holds one is `Codable` with nothing written; a word that names no
+/// case fails the decoding with `DecodingError.dataCorrupted`.
+public enum FileAccess: String, Sendable, CaseIterable, Codable {
     /// Open an existing file for reading and writing.
     case readWrite = "readWrite"
 
@@ -59,7 +62,10 @@ public enum FileAccess: String, Sendable, CaseIterable {
 /// `.none` beside an optional is the optional's own: write
 /// `Durability.none` in full where a level that may be missing is
 /// compared.
-public enum Durability: String, Sendable, CaseIterable {
+/// It is `Codable`, coded as that word and nothing more, so a settings type
+/// that holds one is `Codable` with nothing written; a word that names no
+/// case fails the decoding with `DecodingError.dataCorrupted`.
+public enum Durability: String, Sendable, CaseIterable, Codable {
     /// Never sync.
     ///
     /// After a power loss or a system crash the file may hold anything,
@@ -98,7 +104,11 @@ public enum Durability: String, Sendable, CaseIterable {
 /// text gives "no lock" a word of its own and looks for that word first.
 /// `allCases` has the two locks, in the order declared, and not the lack
 /// of one.
-public enum FileLock: String, Sendable, CaseIterable {
+/// It is `Codable`, coded as that word and nothing more, so a settings type
+/// that holds one is `Codable` with nothing written; a word that names no
+/// case fails the decoding with `DecodingError.dataCorrupted`.
+/// An optional lock is coded as an optional is: left out, or null.
+public enum FileLock: String, Sendable, CaseIterable, Codable {
     /// Any number of openers may hold a shared lock at once, as long as none
     /// holds an exclusive one. For readers.
     ///
@@ -130,12 +140,15 @@ public enum FileLock: String, Sendable, CaseIterable {
 /// read in no order, which keeps it from that; the price is a read in file
 /// order while the file's pages are not in memory, a walk of a large
 /// collection, which then brings the file in a page at a time and takes
-/// several times as long. A compaction does not pay that price: for its
-/// length the storage reads through a second mapping, which the system
-/// reads ahead in, and its own map stays as it was told for the readers
-/// beside it. ``memoryMapReadAhead`` leaves the system to read ahead:
-/// right for a database that fits in memory and is walked, and wrong for
-/// one that does not fit.
+/// several times as long. A compaction of the database over this storage
+/// does not pay that price: for its length the storage reads through a
+/// second mapping, which the system reads ahead in, and its own map stays
+/// as it was told for the readers beside it. A ``SnapshotDatabase`` over
+/// the storage has no second mapping, and its compaction pays the price:
+/// a server compacts a snapshot of a ``ReadOnlyFileStorage`` of its own,
+/// opened with ``memoryMapReadAhead``. That way leaves the system to read
+/// ahead: right for a database that fits in memory and is walked, and
+/// wrong for one that does not fit.
 ///
 /// The raw value of a case is its name, the word a configuration holds for
 /// it: `FileReading(rawValue: "memoryMap")` is ``memoryMap``, and a word
@@ -143,7 +156,10 @@ public enum FileLock: String, Sendable, CaseIterable {
 /// is renamed keeps its word. It is the raw value that a program reads and
 /// writes, never what a case prints. `allCases` has the cases in the order
 /// declared.
-public enum FileReading: String, Sendable, Hashable, CaseIterable {
+/// It is `Codable`, coded as that word and nothing more, so a settings type
+/// that holds one is `Codable` with nothing written; a word that names no
+/// case fails the decoding with `DecodingError.dataCorrupted`.
+public enum FileReading: String, Sendable, Hashable, CaseIterable, Codable {
     /// By file calls: every read is a system call. The default, and the
     /// way that asks nothing of the file or of its volume.
     case fileCalls = "fileCalls"
@@ -1259,7 +1275,7 @@ public final class FileStorage: WritableStorage {
     /// Sets the file's length, shorter or longer, as Zig's `CoreFile` does.
     /// A longer file is filled with zeros. On a file opened to be read the
     /// system refuses, and its answer is thrown with nothing of the storage
-    /// changed, as the original throws it since `88c63db`; until then both
+    /// changed, as the original throws it since `2b8a980`; until then both
     /// took the request and did nothing.
     ///
     /// The buffered storage needs the growing half: when its window starts

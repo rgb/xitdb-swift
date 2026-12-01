@@ -126,6 +126,48 @@ import Testing
         #expect(try element.readUInt64() == 7)
     }
 
+    /// An array list has no such check in the original, and keeps its own
+    /// error here: a size that cannot grow comes from a damaged file, and an
+    /// append to it is ``XitDBError/invalidDatabase``, before the trie is
+    /// written to. The size, the first eight bytes of the list's header, is
+    /// written over by hand with the largest number. (A sorted put and a
+    /// counted map's put at their limits are held in
+    /// `DamagedSortedTreeTests` and `DamagedCountedMapTests`.)
+    @Test(arguments: StorageKind.allCases)
+    func anArrayListAtTheLargestSizeKeepsItsOwnError(kind: StorageKind) throws {
+        let subject = try StorageUnderTest(kind)
+        let database = try Database(
+            storage: subject.storage, hashSize: 20, hashID: nil, fileID: 6,
+            random: FixedRandom((1...20).map { UInt64($0) }))
+        try database.withTransaction { cursor in
+            let list = try ArrayList(try HashMap(cursor).putCursor(forHash: sha1("array").bytes))
+            for number: UInt64 in 0..<3 {
+                try list.append(.uint(number))
+            }
+        }
+        let header = try #require(try database.rootCursor.readPathSlot([.hashMapGet(.value, sha1("array"))])).value
+        try writeBytes(subject.storage, bigEndianBytes(UInt64.max), at: header)
+        let damaged = try Database(
+            storage: subject.storage, hashSize: 20, hashID: nil, fileID: nil,
+            random: FixedRandom((30...60).map { UInt64($0) }))
+        #expect(try damaged.reader.uint64(at: header) == UInt64.max)
+        let committed = try damaged.committedSize
+
+        struct Refused: Error {}
+        #expect(throws: Refused.self) {
+            try damaged.withTransaction { cursor in
+                let list = try ArrayList(try HashMap(cursor).putCursor(forHash: sha1("array").bytes))
+                let length = try subject.storage.length
+                #expect(throws: XitDBError.invalidDatabase) { try list.append(.uint(9)) }
+                #expect(throws: XitDBError.invalidDatabase) { try list.appendCursor() }
+                #expect(try subject.storage.length == length, "the append wrote before it refused")
+                throw Refused()
+            }
+        }
+        #expect(try damaged.committedSize == committed)
+        #expect(try damaged.reader.uint64(at: header) == UInt64.max)
+    }
+
     /// The error says what it is: its code's word, the original's name,
     /// and that it is the program's.
     @Test func itIsTheOriginalsOverflowAndTheProgramsError() {

@@ -169,7 +169,7 @@ extension Cursor {
         case .shortBytes:
             // The value is in the slot, so it is read from there, whether
             // or not the slot has a position, as Zig reads it since
-            // `88c63db`. (Until then Zig read it from the slot's position
+            // `2b8a980`. (Until then Zig read it from the slot's position
             // in the file, which failed for a slot without one and gave
             // other bytes once the slot had been overwritten.)
             return ByteReader(
