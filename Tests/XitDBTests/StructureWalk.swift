@@ -38,7 +38,16 @@ enum StructureWalk {
     ///   hazard leaves are not damage and are described: a count beside
     ///   the elements given, and a linked array list's position that the
     ///   tree does not have (``noPosition``).
-    static func describe(_ cursor: Cursor<ReadOnly>) throws -> String {
+    ///
+    /// - Parameter describingRefusedReads: Whether two reads that damage
+    ///   made by hand has refused are described too, in place, and the walk
+    ///   goes on (``refusedRead``): a sorted map's or set's walk that ends
+    ///   with `invalidBTreeNode`, after the elements it gave, and a hashed
+    ///   entry whose slots have a tag no version knows. The snapshot proof
+    ///   asks for it on the fixtures that hold such trees and entries by
+    ///   design, and holds each to how many it has; nothing else does, and
+    ///   without it either read ends the walk.
+    static func describe(_ cursor: Cursor<ReadOnly>, describingRefusedReads: Bool = false) throws -> String {
         var output = ""
         // The positions of the collections being walked, root first.
         var path: [UInt64] = []
@@ -50,14 +59,16 @@ enum StructureWalk {
             case .leave:
                 path.removeLast()
             case .value(let cursor):
-                try describe(cursor, into: &output, path: &path, stack: &stack)
+                try describe(
+                    cursor, into: &output, path: &path, stack: &stack, refusedReads: describingRefusedReads)
             }
         }
         return output
     }
 
     private static func describe(
-        _ cursor: Cursor<ReadOnly>, into output: inout String, path: inout [UInt64], stack: inout [Step]
+        _ cursor: Cursor<ReadOnly>, into output: inout String, path: inout [UInt64], stack: inout [Step],
+        refusedReads: Bool
     ) throws {
         let slot = try cursor.slot
         if slot.tag.pointsAtCollection {
@@ -83,12 +94,18 @@ enum StructureWalk {
             if let tag = bytes.formatTag { output += "tag \(tag.description) " }
             output += "\(bytes.value.count): \(hex(bytes.value)))"
         case .kvPair, .sortedKvPair:
-            let entry = try cursor.readEntry()
-            output += "entry("
-            stack.append(.text(")"))
-            stack.append(.value(entry.value))
-            stack.append(.text(" => "))
-            stack.append(.value(entry.key))
+            do {
+                let entry = try cursor.readEntry()
+                output += "entry("
+                stack.append(.text(")"))
+                stack.append(.value(entry.value))
+                stack.append(.text(" => "))
+                stack.append(.value(entry.key))
+            } catch XitDBError.invalidEnumTag where refusedReads {
+                // An entry whose key or value slot has a tag no version
+                // knows: neither is read.
+                output += "entry(\(refusedRead)invalidEnumTag)"
+            }
         case .arrayList:
             // By index, not by the iterator, which passes over an element
             // that was appended and never written; here it is "empty".
@@ -135,10 +152,16 @@ enum StructureWalk {
             push("counted set", try all(set.iterator()), count: try set.count, onto: &stack, into: &output)
         case .sortedMap:
             let map = try SortedMap<ReadOnly>(cursor)
-            push("sorted map", try all(map.iterator()), count: try map.count, onto: &stack, into: &output)
+            let walked = try sorted(refusedReads: refusedReads) { try map.iterator() }
+            push(
+                "sorted map", walked.elements, count: try map.count, refused: walked.refused, onto: &stack,
+                into: &output)
         case .sortedSet:
             let set = try SortedSet<ReadOnly>(cursor)
-            push("sorted set", try all(set.iterator()), count: try set.count, onto: &stack, into: &output)
+            let walked = try sorted(refusedReads: refusedReads) { try set.iterator() }
+            push(
+                "sorted set", walked.elements, count: try set.count, refused: walked.refused, onto: &stack,
+                into: &output)
         case .index:
             // An index block is never a value; a slot that says so is damage.
             throw WalkFailure(description: "an index slot where a value should be")
@@ -155,9 +178,35 @@ enum StructureWalk {
         return elements
     }
 
+    /// Every element a sorted map's or set's iterator gives, and whether
+    /// the walk ended by being refused with `invalidBTreeNode`, at its
+    /// start or at an element: a tree deeper than a read follows, or a node
+    /// that is its own child. Where refused reads are not described, that
+    /// error is thrown, as every other is.
+    private static func sorted(
+        refusedReads: Bool, _ start: () throws -> CollectionIterator
+    ) throws -> (elements: [Cursor<ReadOnly>?], refused: Bool) {
+        var elements: [Cursor<ReadOnly>?] = []
+        do {
+            var iterator = try start()
+            while let element = try iterator.next() {
+                elements.append(element)
+            }
+            return (elements, false)
+        } catch XitDBError.invalidBTreeNode where refusedReads {
+            return (elements, true)
+        }
+    }
+
     /// What the walk writes for a position of a linked array list that its
     /// header counts and its tree does not have.
     static let noPosition = "no position"
+
+    /// What the walk writes, before the error's name, where it was asked to
+    /// describe a read that was refused: after the elements a sorted map's
+    /// or set's walk gave before `invalidBTreeNode` ended it, and for a
+    /// hashed entry whose slots have a tag no version knows.
+    static let refusedRead = "refused: "
 
     /// What the walk writes after a collection whose count is not the
     /// number of elements it gave: "](41 counted, 31 given)".
@@ -170,16 +219,20 @@ enum StructureWalk {
     /// Queues a collection's opening, its elements in order with their
     /// separators, and its closing with the count, which the description
     /// shows beside the number of elements where they differ. The elements
-    /// at the indexes in `lacking` are positions the tree does not have.
+    /// at the indexes in `lacking` are positions the tree does not have,
+    /// and a walk that was `refused` says so after the elements it gave.
     private static func push(
         _ kind: String, _ elements: [Cursor<ReadOnly>?], count: UInt64?, lacking: Set<Int> = [],
-        onto stack: inout [Step], into output: inout String
+        refused: Bool = false, onto stack: inout [Step], into output: inout String
     ) {
         output += "\(kind)["
         if let count, count != UInt64(elements.count) {
             stack.append(.text("](\(count)\(countedAndGiven)\(elements.count) given)"))
         } else {
             stack.append(.text(count.map { "](\($0))" } ?? "]"))
+        }
+        if refused {
+            stack.append(.text("\(elements.isEmpty ? "" : ", ")\(refusedRead)invalidBTreeNode"))
         }
         // Pushed last to first, so that they pop in order.
         for (index, element) in elements.enumerated().reversed() {
