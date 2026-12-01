@@ -280,9 +280,10 @@ package struct FileCalls {
 /// one of the ways a caller asks for.
 ///
 /// A file storage in the reading mode is the original's read-only file: a
-/// write through it fails, a request to shorten it is ignored, and a
-/// length larger than the file's is still `invalidLength`. No caller of
-/// the library holds one as a ``FileStorage``.
+/// write through it fails, a request to shorten it fails with what the
+/// system answers, and a length larger than the file's is still
+/// `invalidLength`. No caller of the library holds one as a
+/// ``FileStorage``.
 enum FileOpening: Sendable {
     case toRead
     case toWrite(FileAccess)
@@ -805,8 +806,8 @@ public final class FileStorage: WritableStorage {
 
     /// Whether the file was opened to be read: the mode a
     /// ``ReadOnlyFileStorage`` has its file storage in. A write fails, a
-    /// request to shorten the file is ignored, and a memory map needs no
-    /// lock and takes its limit from the engine.
+    /// request to shorten the file is refused by the system, and a memory
+    /// map needs no lock and takes its limit from the engine.
     let isReadOnly: Bool
 
     /// How far the storage goes to put a commit on the disk.
@@ -903,8 +904,9 @@ public final class FileStorage: WritableStorage {
     /// which the package's own tests hold the engine to the original's
     /// behaviour on a read-only file, which the conformance fixtures
     /// describe. A write through it fails with `storageFailure` carrying
-    /// `EBADF` and a request to shorten it does nothing; with a memory map
-    /// it needs no lock.
+    /// `EBADF`, and a request to shorten it with `storageFailure` carrying
+    /// what the system answers for a file that is not open for writing,
+    /// `EINVAL` on macOS and on Linux; with a memory map it needs no lock.
     ///
     /// - Precondition: `segmentSize` is a power of two and a multiple of
     ///   the page size.
@@ -1255,8 +1257,10 @@ public final class FileStorage: WritableStorage {
     }
 
     /// Sets the file's length, shorter or longer, as Zig's `CoreFile` does.
-    /// A longer file is filled with zeros. On a read-only file this does
-    /// nothing.
+    /// A longer file is filled with zeros. On a file opened to be read the
+    /// system refuses, and its answer is thrown with nothing of the storage
+    /// changed, as the original throws it since `88c63db`; until then both
+    /// took the request and did nothing.
     ///
     /// The buffered storage needs the growing half: when its window starts
     /// beyond the end of the file and is cut away, the gap before it has to
@@ -1271,7 +1275,14 @@ public final class FileStorage: WritableStorage {
     /// - Throws: What setting the file's length throws.
     func resize(to length: UInt64) throws(XitDBError) {
         if isClosed { throw .storageClosed }
-        if isReadOnly { return }
+        if isReadOnly {
+            // A file opened to be read cannot be cut. The system is asked,
+            // as for any file, and says so before anything of this storage
+            // has changed: no snapshot's fence is tripped and no limit
+            // lowered for a cut that is not made.
+            try calls.setLength(descriptor.rawValue, length)
+            return
+        }
         if length < pinnedSize {
             invalidateSnapshots()
         }

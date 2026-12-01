@@ -370,30 +370,57 @@ import Testing
 
     /// A root header that is sound, with a commit's bytes after the commit
     /// it names, as a writer that died before its last root header leaves
-    /// a file: the recovery opens it as opening does, and the file is as
-    /// it was, since a request to shorten a read-only file does nothing.
+    /// a file: the recovery has those bytes to cut, a file opened to be
+    /// read cannot be cut, and the system's refusal is the recovery's
+    /// error, with the file as it was. (Until the original refused such a
+    /// cut, at `88c63db`, the cut did nothing and the recovery opened the
+    /// file with the bytes still there.)
     @Test(arguments: [false, true])
-    func aSoundRootHeaderOpensAndNothingIsCut(buffered: Bool) throws {
+    func aSoundRootHeaderWithBytesPastItFailsAtTheCut(buffered: Bool) throws {
         let (good, after) = try Self.threeMoments()
         var died = good
         died.replaceSubrange(24..<32, with: after[1][24..<32])
         let (directory, storage) = try Self.opened(died, buffered: buffered)
-        let recovered = try Database.recover(storage)
-        #expect(try ArrayList<ReadOnly>(recovered.rootCursor).count == 2)
+        #expect(throws: XitDBError.storageFailure(errno: EINVAL)) { try Database.recover(storage) }
         #expect(try directory.contents() == died)
     }
 
-    /// A root header that has to be mended: the recovery fails at the write
-    /// of it, as every write to a read-only file fails, and the file is as
-    /// it was.
+    /// A root header that is sound with nothing past its commit: there is
+    /// nothing to cut and nothing to write, and the recovery opens the file
+    /// as opening does.
+    @Test(arguments: [false, true])
+    func aSoundRootHeaderWithNothingPastItOpens(buffered: Bool) throws {
+        let (good, _) = try Self.threeMoments()
+        let (directory, storage) = try Self.opened(good, buffered: buffered)
+        let recovered = try Database.recover(storage)
+        #expect(try ArrayList<ReadOnly>(recovered.rootCursor).count == 3)
+        #expect(try directory.contents() == good)
+    }
+
+    /// A root header that has to be mended, with nothing to cut: the
+    /// recovery fails at the write of it, as every write to a read-only
+    /// file fails, and the file is as it was.
     @Test(arguments: [false, true])
     func aRootHeaderToMendFailsAtItsWrite(buffered: Bool) throws {
         let (good, _) = try Self.threeMoments()
-        let cut = Array(good.dropLast())
-        let (directory, storage) = try Self.opened(cut, buffered: buffered)
+        var torn = good
+        torn.replaceSubrange(24..<32, with: zeros(8))
+        let (directory, storage) = try Self.opened(torn, buffered: buffered)
         #expect(throws: XitDBError.storageFailure(errno: Platform.notOpenForWriting)) {
             try Database.recover(storage)
         }
+        #expect(try directory.contents() == torn)
+    }
+
+    /// A file that ends inside its last trailer: the recovery goes back to
+    /// the commit before, which means a cut, and fails there before it
+    /// comes to the root header's write; the file is as it was.
+    @Test(arguments: [false, true])
+    func aFileCutShortFailsAtTheCut(buffered: Bool) throws {
+        let (good, _) = try Self.threeMoments()
+        let cut = Array(good.dropLast())
+        let (directory, storage) = try Self.opened(cut, buffered: buffered)
+        #expect(throws: XitDBError.storageFailure(errno: EINVAL)) { try Database.recover(storage) }
         #expect(try directory.contents() == cut)
     }
 }

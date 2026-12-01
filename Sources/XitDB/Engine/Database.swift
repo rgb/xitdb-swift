@@ -312,10 +312,12 @@ public final class Database {
     /// was interrupted while being created, so it is created again;
     /// otherwise it is a full copy that was interrupted, which is left for
     /// the next sync to replace. Where the storage cannot be emptied
-    /// because its file was opened to be read, which cutting it does not
-    /// report, an unfinished creation is left too, and opened as a
-    /// database without a first commit; ``init(opening:hashSize:)``
-    /// refuses it instead.
+    /// because its file was opened to be read, the cut is refused, and so
+    /// is the opening, with the storage's error, as the original refuses
+    /// it since `88c63db`; until then both left an unfinished creation
+    /// there and opened it as a database without a first commit.
+    /// ``init(opening:hashSize:)`` refuses such a file with errors of its
+    /// own, and cuts nothing.
     ///
     /// - Throws: What the two public initialisers throw, except
     ///   ``XitDBError/storageNotEmpty``; `invalidHashSize` also if a hasher

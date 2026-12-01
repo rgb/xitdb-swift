@@ -94,12 +94,15 @@ import Testing
     /// The file storage in its reading mode, plain and under a buffer,
     /// rejects a write at once and with the same error. Zig's buffered file
     /// accepts the write into its buffer and fails only when it flushes.
+    /// A request to shorten it is refused too, by the system, whose answer
+    /// is carried, as the original carries it since `88c63db`; until then
+    /// both took the request and did nothing.
     /// (No client holds such a storage: a file opened to be read is a
     /// `ReadOnlyFileStorage`, which has no write. The mode is the engine's,
     /// for the original's behaviour on a read-only file, and is reached
     /// here by the package's door.)
     @Test(arguments: [false, true])
-    func aReadOnlyStorageRejectsWritesAndIgnoresTruncation(buffered: Bool) throws {
+    func aReadOnlyStorageRejectsWritesAndRefusesACut(buffered: Bool) throws {
         let directory = try TemporaryDirectory()
         try writeBytes(try FileStorage(path: directory.path(), access: .create), [1, 2, 3, 4], at: 0)
 
@@ -118,10 +121,14 @@ import Testing
         // writing nothing is still nothing
         try writeBytes(storage, [], at: 0)
 
-        // a request to shorten is ignored, as in Zig
-        try storage.truncate(to: 2)
-        try storage.truncate(to: 0)
+        // a request to shorten is refused: the system is asked, and macOS
+        // and Linux both answer EINVAL for a file not open for writing,
+        // whatever the length asked, the file's own among them
+        #expect(throws: XitDBError.storageFailure(errno: EINVAL)) { try storage.truncate(to: 2) }
+        #expect(throws: XitDBError.storageFailure(errno: EINVAL)) { try storage.truncate(to: 0) }
+        #expect(throws: XitDBError.storageFailure(errno: EINVAL)) { try storage.truncate(to: 4) }
         #expect(try storage.length == 4)
+        #expect(try readBytes(storage, at: 0, count: 10) == [1, 2, 3, 4])
         #expect(try directory.contents() == [1, 2, 3, 4])
 
         // a request to lengthen is invalid for every storage
@@ -131,6 +138,36 @@ import Testing
         try storage.flush()
         try storage.sync(.beforeRootHeader)
         try storage.sync(.afterRootHeader)
+    }
+
+    /// A cut that is refused has changed nothing of the storage: the system
+    /// is asked before anything else is done. A snapshot's fence is not
+    /// tripped, though the cut asked for is below what the snapshot reads,
+    /// and the storage goes on reading every byte, through file calls and
+    /// through a map, whose limit a cut that is made lowers first.
+    @Test(arguments: FileReading.allCases, [false, true])
+    func aRefusedCutOfAFileOpenedToBeReadChangesNothingOfTheStorage(reading: FileReading, buffered: Bool) throws {
+        let bytes = (0..<100).map { UInt8($0) }
+        let directory = try TemporaryDirectory()
+        try writeBytes(try FileStorage(path: directory.path(), access: .create), bytes, at: 0)
+
+        let file = try FileStorage(openedToBeReadAt: directory.path(), reading: reading)
+        let storage: any WritableStorage = buffered ? BufferedFileStorage(file, bufferLimit: 16) : file
+        let snapshot = file.snapshotSource(upTo: 100, committedSizeAt: 24)
+        #expect(try readBytes(storage, at: 0, count: 200) == bytes)
+
+        for length: UInt64 in [0, 23, 50, 99, 100] {
+            #expect(throws: XitDBError.storageFailure(errno: EINVAL), "to \(length)") {
+                try storage.truncate(to: length)
+            }
+            #expect(!snapshot.fence.isTripped, "to \(length)")
+            #expect(try storage.length == 100, "to \(length)")
+            #expect(try readBytes(storage, at: 0, count: 200) == bytes, "to \(length)")
+            #expect(try readBytes(storage, at: 60, count: 200) == Array(bytes[60...]), "to \(length)")
+        }
+        // the fence is still the one a later snapshot is given
+        #expect(file.snapshotSource(upTo: 100, committedSizeAt: 24).fence === snapshot.fence)
+        #expect(try directory.contents() == bytes)
     }
 
     /// Opening for reading must not ask the system for more than reading,

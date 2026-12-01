@@ -256,13 +256,16 @@ import Testing
         #expect(throws: XitDBError.invalidDatabase) { try Database.recover(MemoryStorage(bytes: damaged)) }
     }
 
-    /// On a file opened read-only, opening throws as it does read-write, and
-    /// creating fails at its first write, the file left as it was. The
-    /// Zig-shaped init does what the original's does there: the file cannot
-    /// be emptied, which cutting a read-only file does not report, so it
-    /// comes back as a database without a first commit.
+    /// On a file opened read-only, opening throws as it does read-write.
+    /// Creating over what an unfinished creation left begins by emptying
+    /// the file, and a file opened to be read cannot be cut: the system
+    /// refuses, with EINVAL on macOS and on Linux, and that is the error,
+    /// the file left as it was. The Zig-shaped init does what the
+    /// original's does there since `88c63db`: it fails at the same cut,
+    /// where until then the cut did nothing and the file came back as a
+    /// database without a first commit.
     @Test(arguments: FormatVersion.allCases)
-    func onAReadOnlyFileAnUnfinishedCreationStays(version: FormatVersion) throws {
+    func onAReadOnlyFileAnUnfinishedCreationIsRefusedAtTheCut(version: FormatVersion) throws {
         for (what, bytes, error) in try Self.unfinishedCreations(version) {
             let directory = try TemporaryDirectory()
             let writer = try FileStorage(path: directory.path(), access: .create, durability: .none)
@@ -275,17 +278,14 @@ import Testing
             let buffered = BufferedFileStorage(try FileStorage(openedToBeReadAt: directory.path()))
             for storage in [plain, buffered] as [any WritableStorage] {
                 #expect(throws: error, "\(what)") { try Database(opening: storage) }
-                #expect(throws: XitDBError.storageFailure(errno: EBADF), "\(what)") {
+                #expect(throws: XitDBError.storageFailure(errno: EINVAL), "\(what)") {
                     try Database(creating: storage, hashSize: 20)
                 }
                 #expect(try directory.contents() == bytes, "\(what)")
 
-                let left = try Database(storage: storage, hashSize: 20)
-                #expect(left.header.version == version.rawValue, "\(what)")
-                #expect(left.header.fileID == newDatabaseFileID, "\(what)")
-                #expect(try left.replicaState == Self.noFirstCommit, "\(what)")
-                #expect(throws: XitDBError.self, "\(what)") { try left.committedSize }
-                #expect(throws: XitDBError.self, "\(what)") { try left.rootCursor.slot }
+                #expect(throws: XitDBError.storageFailure(errno: EINVAL), "\(what)") {
+                    try Database(storage: storage, hashSize: 20)
+                }
                 #expect(try directory.contents() == bytes, "\(what)")
             }
         }
@@ -718,7 +718,7 @@ import Testing
 
     /// A sync from 0 that fails before it has changed the storage leaves
     /// the database object as it was. On a storage opened read-only,
-    /// cutting does nothing and the header's write is refused: the call
+    /// the copy's first step is refused: the call
     /// throws the storage's error, and `header`, `replicaState` and a read
     /// through `rootCursor` are afterwards what they were before, though
     /// the bytes offered were a sound database of another file ID and, for

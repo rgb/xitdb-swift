@@ -460,8 +460,8 @@ extension Database {
     ///
     /// This database becomes the incoming one once that header is in the
     /// storage, and not before: a copy that fails without having changed
-    /// the storage, as on a file opened to be read, where cutting does nothing
-    /// and the first write is refused, leaves this database the one it
+    /// the storage, as on a file opened to be read, which refuses the
+    /// copy's first step, leaves this database the one it
     /// was. (The original takes the header before it writes it, and would
     /// go on reading a sound file by another file's ID and version.)
     private func beginFullCopy(of incoming: DatabaseHeader, headerBytes: Span<UInt8>) throws(XitDBError) {
