@@ -450,7 +450,10 @@ public enum XitDBError: Error, Sendable {
     /// buffer, and for a ``Snapshot`` taken of it; the file does not have
     /// it yet, and a reader in another process goes on seeing the commit
     /// before it. A later flush puts the bytes in the file: the next
-    /// commit's, or ``BufferedFileStorage/flush()`` called for it.
+    /// commit's, or ``BufferedFileStorage/flush()`` called for it. If the
+    /// process ends before a flush passes, the commit is lost with the
+    /// buffer, with no crash of the system: a program flushes, or commits
+    /// again, before it calls the write safe from a restart.
     ///
     /// Every call that commits can throw it: a transaction, a write through
     /// a root cursor, a collection's write that is a transaction of its
