@@ -66,12 +66,17 @@ extension Database {
     ///   reaches past the end, ``XitDBError/invalidBTreeNode`` or
     ///   ``XitDBError/invalidBTreeNodeKind`` for a tree node that is not one,
     ///   and ``XitDBError/unexpectedTag`` for an array list whose index does
-    ///   not hold what its size says. A compaction that fails leaves the
-    ///   target as a transaction that did not commit: nothing of it is
-    ///   reachable, and what it wrote is discarded at once, as after any
-    ///   transaction that fails; should the storage refuse to cut it off
-    ///   then, the next transaction discards it. Errors of the two
-    ///   storages and of the offset map are passed on.
+    ///   not hold what its size says. A compaction that fails before its
+    ///   commit leaves the target as a transaction that did not commit:
+    ///   nothing of it is reachable, and what it wrote is discarded at
+    ///   once, as after any transaction that fails; should the storage
+    ///   refuse to cut it off then, the next transaction discards it. A
+    ///   failure at the end of the commit is
+    ///   ``XitDBError/commitNotSynced(_:)``, after which the target holds
+    ///   the compacted database, or
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, after
+    ///   which it may. Errors of the two storages and of the offset map
+    ///   are passed on.
     public func compact<Map: OffsetMap>(into target: Database, offsetMap: inout Map) throws(XitDBError) {
         let source = try compactionSource()
         try compact(source, into: target, offsetMap: &offsetMap)
@@ -107,7 +112,11 @@ extension Database {
     /// - Throws: What ``compact(into:offsetMap:)`` throws, and what opening a
     ///   database over `storage` throws. ``XitDBError/emptyLastMoment`` is
     ///   raised before the target is opened, so an empty storage stays
-    ///   empty.
+    ///   empty. A target created in an empty storage ends its creation
+    ///   with a first commit of its own, so either case of the end of a
+    ///   commit can be that commit's, after which the storage holds an
+    ///   empty database or may, and the compaction can be run into it
+    ///   again.
     public func compact<Map: OffsetMap>(
         into storage: any WritableStorage,
         hashID: HashID? = nil,

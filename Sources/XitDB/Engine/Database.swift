@@ -253,7 +253,14 @@ public final class Database {
     ///   ``XitDBError/commitNotSynced(_:)``, after which the storage holds
     ///   the new database, to be opened, or
     ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, after
-    ///   which it holds that or a creation that did not finish.
+    ///   which it holds that or a creation that did not finish, which the
+    ///   next creation creates over and
+    ///   ``recover(_:ignoringRootHeader:)`` finishes. A write of the root
+    ///   header that is cut short leaves the second, since a new
+    ///   database's committed size has only its last byte other than
+    ///   zero. A storage that leaves the size neither zero nor whole
+    ///   leaves what creating refuses with ``XitDBError/storageNotEmpty``
+    ///   and a recovery finishes too.
     public convenience init(
         creating storage: any WritableStorage,
         hashSize: Int,

@@ -419,8 +419,11 @@ public final class BufferedFileStorage: WritableStorage {
     /// of the file storage underneath, with everything said there.
     ///
     /// What the buffer holds and has not yet written to the file is
-    /// dropped, as it is when a process ends: flush first to keep it, and
-    /// a commit has flushed already. The lock is let go at once, and every
+    /// dropped, as it is when a process ends: flush first to keep it. A
+    /// commit whose call returned has flushed already; one whose call
+    /// threw ``XitDBError/commitNotSynced(_:)`` may have left its root
+    /// header here, which only a flush puts in the file. The lock is let
+    /// go at once, and every
     /// later read and write throws ``XitDBError/storageClosed``, of the
     /// storage and through a database opened over it and what was made
     /// from that database. A

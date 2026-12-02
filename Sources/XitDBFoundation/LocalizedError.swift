@@ -18,7 +18,8 @@ extension XitDBError: LocalizedError {
     /// The error as a person would read it: its `description`, and for
     /// `storageFailure(errno:)` the system's words for the number after
     /// it, as in "the storage failed with system error 2: No such file or
-    /// directory".
+    /// directory", and for the two cases at the end of a commit, the
+    /// words for a person of the storage's error they carry.
     ///
     /// An error of the caller's own that is carried gives its own words
     /// for a person after the library's, where it has some: a

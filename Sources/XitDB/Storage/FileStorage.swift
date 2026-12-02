@@ -70,7 +70,7 @@ public enum Durability: String, Sendable, CaseIterable, Codable {
     ///
     /// After a power loss or a system crash the file may hold anything,
     /// including a database that cannot be opened. A crash of the process
-    /// alone loses nothing that was committed.
+    /// alone loses no commit whose call returned.
     case unsynced = "none"
 
     /// Keep writes in order, without waiting for the drive to flush.

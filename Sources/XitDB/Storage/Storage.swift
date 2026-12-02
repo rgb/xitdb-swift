@@ -128,8 +128,10 @@ public protocol WritableStorage: AnyObject, ReadableStorage {
     /// - Throws: ``XitDBError/storageFailure(errno:)`` if the storage
     ///   underneath fails. If this fails before the root header is
     ///   rewritten, the transaction rolls back. If it fails after, the
-    ///   commit is already in the file, and whether it survives a power
-    ///   loss is not known, so a caller should not rely on it either way.
+    ///   commit stands, and the database throws
+    ///   ``XitDBError/commitNotSynced(_:)`` with this error inside;
+    ///   through a ``BufferedFileStorage`` the root header can still be in
+    ///   the buffer and not in the file.
     func sync(_ point: SyncPoint) throws(XitDBError)
 }
 

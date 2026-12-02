@@ -21,11 +21,15 @@
 /// **What a call that commits has done when it throws.** A transaction, a
 /// write through a root cursor, the creation of a database, a sync onto a
 /// replica and a recovery each end by rewriting the root header and syncing
-/// the storage once more. Two cases say that the failure came there:
+/// the storage once more; a sync from 0 onto a file, which is written into
+/// a new file, ends by giving that file the name and syncing the
+/// directory. Two cases say that the failure came there:
 /// ``commitNotSynced(_:)``, after which the commit stands, and
 /// ``commitInDoubt(committedSizeIfItStands:_:)``, after which it may. Any
-/// other error such a call throws means that it committed nothing, and a
-/// transaction's database is then as it was.
+/// other error comes before the call's commit, which was not made, and a
+/// transaction's database is then as it was. A compaction into an empty
+/// storage commits the target's creation first, and a recovery opens the
+/// file it has mended: either can throw another error after a commit.
 ///
 /// Two errors are equal when they are the same case with the same values.
 /// Two ``callerError(_:)`` are equal when the errors they carry are of the
@@ -424,7 +428,7 @@ public enum XitDBError: Error, Sendable {
     ///
     /// It says that the file is in use, by this process or another, which
     /// is a state and not a fault: the opener waits and opens again, or
-    /// reports that a writer is running. The original takes an open file
+    /// reports that the file is in use. The original takes an open file
     /// and locks nothing itself, so it has no error of this meaning; the
     /// system's number for it, `EWOULDBLOCK`, is no longer given as
     /// ``storageFailure(errno:)``. Any other failure of the system's call,
@@ -441,16 +445,23 @@ public enum XitDBError: Error, Sendable {
     /// committed, this database reads it, and the next transaction builds
     /// on it. Do not run the transaction again. What is not known is
     /// whether the commit survives a crash of the system or a power loss,
-    /// as it is never known at ``Durability/unsynced``.
+    /// as it is never known at ``Durability/unsynced``. The next commit
+    /// that passes settles that for this one too: a sync is of the file
+    /// and not of one commit's bytes, so the later commit's syncs take the
+    /// earlier commit's bytes with them. A program with nothing more to
+    /// commit asks the storage for that sync itself, with
+    /// ``WritableStorage/sync(_:)`` and ``SyncPoint/afterRootHeader``.
     ///
     /// Through a ``BufferedFileStorage`` it says one thing more. The root
     /// header's eight bytes go into the storage's buffer and reach the
     /// file in this sync's flush, so the failure can be that of their
     /// write. The commit then stands for this database, which reads the
     /// buffer, and for a ``Snapshot`` taken of it; the file does not have
-    /// it yet, and a reader in another process goes on seeing the commit
-    /// before it. A later flush puts the bytes in the file: the next
-    /// commit's, or ``BufferedFileStorage/flush()`` called for it. If the
+    /// it yet, and another opener of the file, as a reader in another
+    /// process, goes on seeing the commit before it. A later flush puts
+    /// the bytes in the file: the one the next transaction makes as it
+    /// begins to write, or ``BufferedFileStorage/flush()`` called for it,
+    /// or the storage's sync, which flushes first. If the
     /// process ends before a flush passes, the commit is lost with the
     /// buffer, with no crash of the system: a program flushes, or commits
     /// again, before it calls the write safe from a restart.
@@ -494,10 +505,14 @@ public enum XitDBError: Error, Sendable {
     ///
     /// A ``FileStorage`` writes the header straight to its file, and
     /// throws this if that write fails. A ``BufferedFileStorage`` takes
-    /// the eight bytes into its buffer, which cannot fail, so it never
-    /// throws this: see ``commitNotSynced(_:)`` for what its second sync's
-    /// failure then means. A ``MemoryStorage`` writes them into bytes it
-    /// already holds, and never throws it either.
+    /// the eight bytes into its buffer, and throws this only where asking
+    /// the file's length after them fails, or where its buffer limit is
+    /// below eight bytes: in the first the bytes are in the buffer and the
+    /// commit stands for this database, as its committed size says, and in
+    /// the second the header is written straight to the file, as a file
+    /// storage writes it. See ``commitNotSynced(_:)`` for what a buffered
+    /// storage's second sync's failure means. A ``MemoryStorage`` writes
+    /// the bytes into bytes it already holds, and never throws this.
     ///
     /// The calls that can throw it are those of ``commitNotSynced(_:)``,
     /// and it is as much about the database whose call threw it. A sync
