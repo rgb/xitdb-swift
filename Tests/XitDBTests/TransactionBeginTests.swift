@@ -20,6 +20,9 @@ final class AskCountingStorage: WritableStorage {
     /// Whether the read with this number, counted from one since the counts
     /// were last put back, fails.
     var failsRead: (Int) -> Bool = { _ in false }
+    /// Whether a cut is counted and not made: a storage that is asked to
+    /// be shorter and stays as long as it was.
+    var ignoresCuts = false
 
     /// Puts the five counts back to nothing.
     func countAnew() {
@@ -46,7 +49,7 @@ final class AskCountingStorage: WritableStorage {
 
     func truncate(to length: UInt64) throws(XitDBError) {
         cuts += 1
-        try memory.truncate(to: length)
+        if !ignoresCuts { try memory.truncate(to: length) }
     }
 
     func flush() throws(XitDBError) {
@@ -224,6 +227,30 @@ final class AskCountingStorage: WritableStorage {
         #expect(storage.cuts == 0)
         #expect(storage.writes == 0)
         #expect(storage.syncs == 0)
+    }
+
+    /// A storage of the caller's own whose cut leaves it longer than it
+    /// was asked to be is written to where it ends, as it always was: the
+    /// transaction starts at the storage's length after the cut, asked for
+    /// again as the original asks, and not at the committed size, where
+    /// it would write into what the cut left. What was left stays, between
+    /// the commit before and the transaction, and nothing reads it.
+    @Test func aStorageWhoseCutLeavesItLongerIsWrittenToWhereItEnds() throws {
+        let (database, storage) = try Self.database()
+        let committed = try database.committedSize
+        let left = [UInt8](repeating: 0xEE, count: 100)
+        try writeBytes(storage.memory, left, at: committed)
+        storage.ignoresCuts = true
+        storage.countAnew()
+
+        try database.withTransaction { root in try HashMap(root).put(UInt64(2), forKey: "n") }
+        #expect(storage.cuts == 1)
+        // The length was asked once more, after the cut.
+        #expect(storage.lengths == 7)
+        let after = storage.memory.bytes
+        #expect(Array(after[Int(committed)..<Int(committed) + 100]) == left)
+        #expect(try database.committedSize == UInt64(after.count))
+        #expect(try Self.number(in: database) == 2)
     }
 
     /// A transaction that began and then failed is cut back as it always
