@@ -38,7 +38,8 @@ public final class BufferedFileStorage: WritableStorage {
     // while another one, a modification, is still going on on the same
     // thread. Every modification is in a method below and lasts only while
     // that method runs `MemoryBuffer` code (a write into the window, a cut
-    // of it, its emptying) or is a plain store of a number; none of that
+    // of it, its emptying) or is a plain store, of a number or of a whole
+    // window put aside or back; none of that
     // takes a closure or calls anything of the caller's. The one access
     // that lasts across other code is the READ of the window in
     // `flush()`, while the write to the file runs, which reaches neither
@@ -59,6 +60,14 @@ public final class BufferedFileStorage: WritableStorage {
     /// whenever this one is not, so it is only kept while this storage is
     /// writing, and it is dropped whenever the buffer is flushed.
     private(set) var fileLength: UInt64?
+
+    /// While a replacement is under way, the window as it was when the
+    /// replacement began, with its place: what the old file had not been
+    /// given yet. After a commit whose flush failed that is the commit's
+    /// root header, which is the commit; it is put back if the
+    /// replacement is given up, and dropped when the new file has the
+    /// name. `nil` when no replacement is under way.
+    private var windowOfTheOldFile: (memory: MemoryBuffer, position: UInt64)?
 
     /// The most bytes the buffer holds before it is flushed.
     public let bufferLimit: UInt64
@@ -357,30 +366,46 @@ public final class BufferedFileStorage: WritableStorage {
 
     /// Begins the replacement of the file underneath by a new one
     /// (``FileStorage/beginReplacement()``). What the window holds was to go
-    /// into the old file past its last commit: it is thrown away, as a cut
-    /// of the file to nothing throws it away, and the old file does not
-    /// get it.
+    /// into the old file, which does not get it now: the window is put
+    /// aside with its place, and an empty one takes the new file's bytes.
+    /// It is not thrown away, because it can hold a commit: the root
+    /// header of a commit whose flush failed is here and nowhere else, and
+    /// a replacement that is given up must leave the old file's database
+    /// with that commit, as it was.
     func beginReplacement() throws(XitDBError) {
         try file.beginReplacement()
-        unsafe memory.removeAll()
+        windowOfTheOldFile = unsafe (memory: memory, position: memoryPosition)
+        unsafe memory = MemoryBuffer()
         unsafe memoryPosition = 0
         fileLength = nil
     }
 
     /// Ends a replacement by giving the new file the old one's name
     /// (``FileStorage/commitReplacement()``), with the window written out
-    /// first.
+    /// first. Once the new file has the name, what was put aside for the
+    /// old file is dropped, whether or not the directory's sync after it
+    /// passed: the old file is no longer the database.
     func commitReplacement() throws(XitDBError) {
         try flush()
+        defer {
+            if !file.isReplacing { windowOfTheOldFile = nil }
+        }
         try file.commitReplacement()
     }
 
     /// Ends a replacement by going back to the old file
     /// (``FileStorage/abandonReplacement()``). What the window holds was to
-    /// go into the new file, and is thrown away with it.
+    /// go into the new file, and is thrown away with it; the window put
+    /// aside when the replacement began is put back, at its place, so
+    /// that the storage holds for the old file what it held. Nothing where
+    /// no replacement is under way.
     func abandonReplacement() {
-        unsafe memory.removeAll()
-        unsafe memoryPosition = 0
+        guard file.isReplacing else { return }
+        if let kept = windowOfTheOldFile {
+            unsafe memory = kept.memory
+            unsafe memoryPosition = kept.position
+        }
+        windowOfTheOldFile = nil
         fileLength = nil
         file.abandonReplacement()
     }
@@ -438,6 +463,7 @@ public final class BufferedFileStorage: WritableStorage {
     public func close() -> Bool {
         unsafe memory.removeAll()
         unsafe memoryPosition = 0
+        windowOfTheOldFile = nil
         fileLength = nil
         return file.close()
     }
