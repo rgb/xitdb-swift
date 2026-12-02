@@ -54,7 +54,8 @@ Its ``XitDBError/kind`` says whose it is, one ``XitDBError/Kind`` for each of th
 the errors of a kind alike. It is the code's ``XitDBError/Code/kind``. A case has one kind, by its commoner meaning; where a
 case has a second meaning under another heading, the text below says so and the kind does not. Each heading says what such a
 program does, and ``XitDBError/Kind/commit`` is not answered as ``XitDBError/Kind/storage`` is, by trying again. A `switch` over
-the kinds keeps a `default`, as one over the errors does (below), for a kind added later.
+the kinds keeps a `default`, as one over the errors does (below), for a kind added later, and `XitDBError.Kind.allCases` is
+every kind, in the order declared, for a test that is to say when there is a new one.
 
 No bytes in a file can stop your program: damage that the code comes across is an error. That is not the same as noticing all
 damage. Only the trailer that ends a commit is checksummed, and the data is not, so a changed byte in a value can read back as a
@@ -134,22 +135,35 @@ inside; their ``XitDBError/kind`` is ``XitDBError/Kind/commit``. Any other error
 and a transaction's database is then as it was. Neither of the two is answered as a storage error is, by running the transaction
 again: what was to be written is written, or may be.
 
-``XitDBError/commitNotSynced(_:)`` is a failure of that last sync: the commit stands, the database reads it, and the next
-transaction builds on it. What is not known is whether it survives a crash of the system or a power loss. A sync is of the file
-and not of one commit's bytes, so the next commit that passes syncs the earlier one with it: once the later commit has returned,
-the earlier one has gone as far towards the disk as the later one: flushed by the drive at ``Durability/full``, and written in
-order and no further at ``Durability/ordered``. A program with nothing more to commit asks its storage for that sync itself,
-with ``WritableStorage/sync(_:)`` at ``SyncPoint/afterRootHeader``, which first flushes what a buffered storage still holds; if
-that throws, the commit is still not known to be on the disk. A full copy onto a file ends otherwise, by giving the new file the
-replica's name, and there it says that the new file has the name and the directory could not be synced (<doc:Replication>).
+``XitDBError/commitNotSynced(_:)`` is a failure of that last sync: the commit stands for the database that made it, which reads
+it, and the next transaction builds on it. What is not known is whether it is on the disk. On Linux and macOS a sync that failed
+can leave the system holding the root header in memory only, or giving back the bytes from before; so the database holds the
+commit itself, by the committed size it wrote, until a sync has passed, and does not ask the storage for that size meanwhile.
+Another opener of the file, as a reader in another process, reads the file's bytes, and can see the commit before. The next
+commit that passes writes the root header anew and syncs: once it has returned, the earlier commit has gone as far towards the
+disk as the later one: flushed by the drive at ``Durability/full``, and written in order and no further at
+``Durability/ordered``. A program with nothing more to commit asks the database, with ``Database/sync()``: it commits nothing,
+writes the root header again, and asks the storage for the sync that ends a commit. Ask the database and not the storage: the
+storage's own ``WritableStorage/sync(_:)`` writes nothing first, and after a sync that failed it can pass with the commit not on
+the disk. If ``Database/sync()`` throws, nothing has changed for the database: its commits stand, still not known to be on the
+disk, and the error is the storage's as it came; ``Database/hasUnsyncedCommit`` says whether the sync is still owed. That error
+is the sync's and not the write's: a write that waits on the sync is still what its commit was, committed and not known to be on
+the disk, and is not to be made again. A full copy onto a file ends otherwise, by giving the new file the replica's name, and
+there the error says that the new file has the name and the directory could not be synced (<doc:Replication>). The storage asks
+for that sync again with its next sync after a root header, until one passes; nothing can be written again in a directory, so
+what is certain there is the copy made again.
 
 ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` is a failure of the root header's own write, which may have written
 none of its eight bytes, all of them, or some. Once the storage reads again, ``Database/committedSize`` settles it: the size the
 error carries, and the commit stands; the size from before, and nothing was committed; an error of the file's kind,
 ``XitDBError/Kind/file``, and the root header was torn, which ``Database/recover(_:ignoringRootHeader:)`` mends
 (<doc:Recovery>). Whether the storage reads again is asked the same way: ``Database/committedSize`` asked again later, an error
-of the storage's kind, ``XitDBError/Kind/storage``, meaning not yet. Here `database` is in a storage that fails at the end of
-the commit:
+of the storage's kind, ``XitDBError/Kind/storage``, meaning not yet. Where the commit before it is still owed its sync, after
+``XitDBError/commitNotSynced(_:)``, the database goes by that commit's size and does not ask the storage:
+``Database/committedSize`` gives the size from before, so the commit in doubt was not made, whatever the root header holds, and
+its bytes are cut away at once. Until ``Database/sync()`` or the next commit writes the root header again, another opener of the
+file, or a restart after a crash, can find a root header that points past the file's end, which a recovery mends. Here
+`database` is in a storage that fails at the end of the commit:
 
 ```swift
 var written = false
@@ -159,8 +173,10 @@ do {
     }
     written = true
 } catch XitDBError.commitNotSynced {
-    // The commit stands, and is not to be made again.
+    // The commit stands, and is not to be made again. Its sync is owed:
+    // the next commit makes it, or this, now or later.
     written = true
+    try? database.sync()
 } catch XitDBError.commitInDoubt(let sizeIfItStands, _) {
     // Asked once the storage reads again: a torn root header throws here.
     written = try database.committedSize == sizeIfItStands
@@ -168,18 +184,21 @@ do {
 ```
 
 A call that hands out no database, a creation, a recovery or a compaction into a storage, is settled by opening the storage
-again, which refuses a creation that did not finish, one that creating builds over (<doc:Storage>). A full copy made in place
-whose header did not stand has a committed size of zero, which ``Database/committedSize`` refuses as it refuses a torn header,
-and recovering suits both. Two calls do more than commit, and can throw another error after a commit: a compaction into an empty
-storage creates its target with a commit of its own first (<doc:Compaction>), and a recovery opens the file it has mended
+again, which refuses a creation that did not finish, one that creating builds over (<doc:Storage>). After
+``XitDBError/commitNotSynced(_:)`` from such a call, the database opened afterwards does not know that a sync is owed, and its
+``Database/sync()`` writes nothing first: its next commit that passes makes the sync. A full copy made in place whose header did
+not stand has a committed size of zero, which ``Database/committedSize`` refuses as it refuses a torn header, and recovering
+suits both. Two calls do more than commit, and can throw another error after a commit: a compaction into an empty storage
+creates its target with a commit of its own first (<doc:Compaction>), and a recovery opens the file it has mended
 (<doc:Recovery>).
 
 Through a ``BufferedFileStorage`` the root header's bytes go into the storage's buffer and reach the file in that last sync's
 flush. So after ``XitDBError/commitNotSynced(_:)`` the commit stands for the database that made it, which reads the buffer,
 while the file may not have it yet: another opener of the file, as a reader in another process, goes on seeing the commit before
 it until a later flush writes the bytes, the one the next transaction makes as it begins to write, or one the program asks for.
-If the process ends before a flush passes, that commit is lost, with no crash of the system: a program flushes, with
-``BufferedFileStorage/flush()``, or commits again, before it calls the write safe from a restart.
+If the process ends before a flush passes, that commit is lost, with no crash of the system: a program calls
+``Database/sync()``, which flushes and syncs, or flushes its storage, with ``BufferedFileStorage/flush()``, or commits again,
+before it calls the write safe from a restart.
 
 ### Your own types
 

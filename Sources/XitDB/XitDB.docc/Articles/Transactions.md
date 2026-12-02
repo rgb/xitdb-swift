@@ -110,8 +110,8 @@ A write below the root needs a transaction in progress, and a write through the 
 progress, because it would commit before the transaction ended. Both are errors:
 
 - ``XitDBError/expectedTxStart``: a write through a cursor below the root when no transaction is running.
-- ``XitDBError/nestedTopLevelWrite``: a write through the root, or a second ``Database/withTransaction(_:)``,
-  while one is running.
+- ``XitDBError/nestedTopLevelWrite``: a write through the root, a second ``Database/withTransaction(_:)``, or a
+  ``Database/sync()``, while one is running.
 
 A cursor belongs to the transaction that made it. Do not keep one for the next transaction; make a new one from
 the root. With no transaction running, a write through it throws ``XitDBError/expectedTxStart``, and during a later
@@ -137,7 +137,8 @@ There is no journal and no write-ahead log. A transaction goes like this:
    ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``: the commit may stand or not, and the committed size says which
    once the storage reads again.
 6. It syncs the storage again. If this one fails, the call throws ``XitDBError/commitNotSynced(_:)``, and the commit
-   stands, but it may not survive a crash or a power loss.
+   stands, but it may not survive a crash or a power loss. The next commit that passes makes the sync, and
+   ``Database/sync()`` asks for it again.
 
 A failure at any earlier step is thrown as it came, and nothing is committed. The two at the end are no rollback, and
 running the transaction again answers neither: after ``XitDBError/commitNotSynced(_:)`` the transaction is committed,
