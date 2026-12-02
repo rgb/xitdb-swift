@@ -135,15 +135,21 @@ and a transaction's database is then as it was. Neither of the two is answered a
 again: what was to be written is written, or may be.
 
 ``XitDBError/commitNotSynced(_:)`` is a failure of that last sync: the commit stands, the database reads it, and the next
-transaction builds on it. What is not known is whether it survives a crash of the system or a power loss. A full copy onto a
-file ends otherwise, by giving the new file the replica's name, and there it says that the new file has the name and the
-directory could not be synced (<doc:Replication>).
+transaction builds on it. What is not known is whether it survives a crash of the system or a power loss. A sync is of the file
+and not of one commit's bytes, so the next commit that passes syncs the earlier one with it: once the later commit has returned,
+the earlier one has gone as far towards the disk as the later one: flushed by the drive at ``Durability/full``, and written in
+order and no further at ``Durability/ordered``. A program with nothing more to commit asks its storage for that sync itself,
+with ``WritableStorage/sync(_:)`` at ``SyncPoint/afterRootHeader``, which first flushes what a buffered storage still holds; if
+that throws, the commit is still not known to be on the disk. A full copy onto a file ends otherwise, by giving the new file the
+replica's name, and there it says that the new file has the name and the directory could not be synced (<doc:Replication>).
 
 ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` is a failure of the root header's own write, which may have written
 none of its eight bytes, all of them, or some. Once the storage reads again, ``Database/committedSize`` settles it: the size the
 error carries, and the commit stands; the size from before, and nothing was committed; an error of the file's kind,
 ``XitDBError/Kind/file``, and the root header was torn, which ``Database/recover(_:ignoringRootHeader:)`` mends
-(<doc:Recovery>). Here `database` is in a storage that fails at the end of the commit:
+(<doc:Recovery>). Whether the storage reads again is asked the same way: ``Database/committedSize`` asked again later, an error
+of the storage's kind, ``XitDBError/Kind/storage``, meaning not yet. Here `database` is in a storage that fails at the end of
+the commit:
 
 ```swift
 var written = false
