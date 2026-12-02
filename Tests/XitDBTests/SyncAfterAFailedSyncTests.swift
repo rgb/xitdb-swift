@@ -381,4 +381,59 @@ final class SystemLikeStorage: WritableStorage {
         #expect(try Self.number(in: database) == 9)
         #expect(storage.disk == bytes)
     }
+
+    /// The bytes of another database, with 9 under "n".
+    private static func other() throws -> [UInt8] {
+        let other = try Database(creating: MemoryStorage(), hashing: SHA256.self)
+        try other.withTransaction { root in try HashMap(root).put(UInt64(9), forKey: "n") }
+        return try other.readCommitted(from: 0, to: try other.committedSize)
+    }
+
+    /// A full copy in place whose last sync fails is held as any commit
+    /// is. Here the system gives back the empty root header the copy began
+    /// with, so that the storage reads a copy that did not finish: the
+    /// database is the copied one all the same, by its root, its committed
+    /// size and its account of itself as a replica, and its sync puts the
+    /// copy on the disk.
+    @Test func aFullCopyInPlaceThatWasNotSyncedIsHeld() throws {
+        let storage = SystemLikeStorage()
+        let database = try Database(creating: storage, hashing: SHA256.self)
+        #expect(Self.error(ofPutting: 1, in: database) == nil)
+        let bytes = try Self.other()
+
+        storage.throwsAwayWhatAFailedSyncCouldNotWrite = true
+        storage.failsTheSyncAfterARootHeader = true
+        #expect(throws: XitDBError.commitNotSynced(SystemLikeStorage.failure)) {
+            try database.applyReplicated(at: 0, bytes: bytes)
+        }
+        storage.failsTheSyncAfterARootHeader = false
+
+        #expect(database.hasUnsyncedCommit)
+        #expect(try Self.number(in: database) == 9)
+        #expect(try database.committedSize == UInt64(bytes.count))
+        #expect(try database.replicaState.committedSize == UInt64(bytes.count))
+        // The storage itself reads a copy without its committed size.
+        #expect(storage.memory != bytes)
+
+        try database.sync()
+        #expect(storage.disk == bytes)
+        #expect(try database.replicaState.committedSize == UInt64(bytes.count))
+    }
+
+    /// A full copy in place that fails ends what was held with the
+    /// database it replaced: the storage holds a copy that did not finish,
+    /// and the database says so, by the storage's own bytes.
+    @Test func aFullCopyInPlaceThatFailsEndsWhatWasHeld() throws {
+        let (database, _) = try Self.databaseWithACommitNotSynced(throwingAway: true)
+        let bytes = try Self.other()
+
+        #expect(throws: XitDBError.self) { try database.applyReplicated(at: 0, bytes: Array(bytes.dropLast(3))) }
+        #expect(try database.replicaState == ReplicaState(committedSize: 0, checksum: 0))
+        #expect(throws: XitDBError.invalidDatabase) { try database.committedSize }
+
+        // and a copy that ends puts it right
+        try database.applyReplicated(at: 0, bytes: bytes)
+        #expect(try Self.number(in: database) == 9)
+        #expect(!database.hasUnsyncedCommit)
+    }
 }
