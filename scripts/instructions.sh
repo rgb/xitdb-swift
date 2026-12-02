@@ -9,7 +9,7 @@
 #       runs the benchmark's four collections and a map's compaction in memory with
 #       the release build that is there (the gate calls this right after its plain
 #       release build), eight times with the stack at eight places (forty seconds),
-#       three reads through a mapped file three times (ten seconds) and a read
+#       three reads through a mapped file five times (seventeen seconds) and a read
 #       through each of two snapshots three times (five seconds), and compares the least
 #       instructions an operation took, line by line, with the figures. A line
 #       that takes more than a per cent more fails: ROSE, status 1. A line that takes
@@ -130,6 +130,18 @@ measure() {
 # so they need no eight places. They need a temporary folder on a volume the library
 # maps: where it is not, the benchmark says so and the lines are missing, which fails
 # the check.
+#
+# Why five runs, where they were three (brief 40): a run is high about one time in
+# three on the two lines that read a hash map, by 6 instructions of 2,322 for the read
+# by hash (0.26%) and by 11 or more of 11,823 for the typed reads, once by 92 (0.8%),
+# with no line of the code changed and whatever else the machine does; a list's read
+# moves by one. Twenty single runs of one binary gave the lower figure fourteen times
+# and the higher six. A check took the least of three, and one check in four of the
+# same sources showed the higher figure on both lines: all three of its runs were
+# high. That is headroom a real change does not have, and a failure nobody caused once
+# a line stands near its per cent. Nothing makes a run take fewer instructions than
+# the work needs, so the least of five is the work as the least of three is, and three
+# high runs in five leave it standing.
 mapped=(map_insert list_append map_typed)
 measure_mapped() {
     local run
@@ -179,7 +191,7 @@ if [ "$mode" = pin ]; then
     swift build -c release --product XitDBBenchmark -Xswiftc -warnings-as-errors >/dev/null
     measured=$(
         measure 2
-        measure_mapped 3
+        measure_mapped 5
         measure_snapshot 3
     )
     [ "$(echo "$measured" | grep -c .)" -eq 18 ] || {
@@ -191,9 +203,9 @@ if [ "$mode" = pin ]; then
         echo "# scripts/instructions.sh holds the gate's plain release build to, within a per cent."
         echo "# Thirteen lines in memory, a map's compaction the last of them, the least a line"
         echo "# over eight places of the stack, twice;"
-        echo "# three reads through a mapped file (\`mapped_\`) and a list's read by index through"
-        echo "# a snapshot of a mapped file and of a database in memory (\`snapshot_\`), the least"
-        echo "# of three runs. Taken with \`scripts/instructions.sh pin\`; take them again on"
+        echo "# three reads through a mapped file (\`mapped_\`), the least of five runs, and a"
+        echo "# list's read by index through a snapshot of a mapped file and of a database in"
+        echo "# memory (\`snapshot_\`), the least of three. Taken with \`scripts/instructions.sh pin\`; take them again on"
         echo "# another toolchain, processor or major version of the system."
         echo "toolchain: $toolchain"
         echo "system: $system"
@@ -235,7 +247,7 @@ fi
 
 measured=$(
     measure 1
-    measure_mapped 3
+    measure_mapped 5
     measure_snapshot 3
 )
 # Each line beside its figure; the status says whether any rose or fell past the tolerance.
