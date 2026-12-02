@@ -100,13 +100,13 @@ extension ReadOnlyFileStorage {
 extension ReadOnlyDatabase {
     /// Opens the file a URL names to be read, and the database in it:
     /// `init(path:lock:reading:hashSize:)` with the URL's path, the short
-    /// form for a reader that reads and goes.
+    /// form.
     ///
     /// The URL has to be a file's (`isFileURL`), and its path is taken
     /// without percent-encoding, as the storages' own initialisers take
-    /// it. The storage this opens is kept by the database and not handed
-    /// out: a reader that asks its storage anything, or closes it, opens a
-    /// `ReadOnlyFileStorage` by the URL and the database over that.
+    /// it. The storage this opens is the database's `fileStorage`, which a
+    /// reader asks whether the map it asked for was had and whether the
+    /// path still leads to its file, and closes.
     ///
     /// - Parameters:
     ///   - url: The file's URL.

@@ -78,8 +78,8 @@
     extension ReadOnlyDatabase {
         /// Opens the file at a `FilePath` to be read, and the database in
         /// it: `init(path:lock:reading:hashSize:)` with the path's string,
-        /// the short form for a reader that reads and goes. On Apple's
-        /// platforms only.
+        /// the short form, whose storage is the database's `fileStorage`.
+        /// On Apple's platforms only.
         ///
         /// - Parameters:
         ///   - path: The file's path.
