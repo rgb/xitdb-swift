@@ -711,7 +711,7 @@ extension CountedHashMap where Access == ReadWrite {
             path.span,
             typed: { (valueCursor: inout Cursor<ReadWrite>) throws(XitDBError) in
                 var keyCursor = try valueCursor.keyCursorBesideValue()
-                try keyCursor.writeIfEmpty(key)
+                try keyCursor.writeIfEmptyAsMade(key)
                 try valueCursor.write(value)
             })
     }
@@ -740,7 +740,7 @@ extension CountedHashMap where Access == ReadWrite {
             path.span,
             typed: { (valueCursor: inout Cursor<ReadWrite>) throws(XitDBError) in
                 var keyCursor = try valueCursor.keyCursorBesideValue()
-                try keyCursor.writeIfEmpty(key)
+                try keyCursor.writeIfEmptyAsMade(key)
             })
     }
 
@@ -756,7 +756,7 @@ extension CountedHashMap where Access == ReadWrite {
         _ = try cursor.writePath(
             path.span,
             typed: { (keyCursor: inout Cursor<ReadWrite>) throws(XitDBError) in
-                try keyCursor.writeIfEmpty(key)
+                try keyCursor.writeIfEmptyAsMade(key)
             })
     }
 
@@ -878,7 +878,7 @@ extension CountedHashMap where Access == ReadWrite {
                 // the key goes in first, if the entry has none.
                 if let keyData {
                     var keyCursor = try valueCursor.keyCursorBesideValue()
-                    try keyCursor.writeIfEmpty(keyData)
+                    try keyCursor.writeIfEmptyAsMade(keyData)
                 }
                 try value.write(to: &valueCursor)
             })

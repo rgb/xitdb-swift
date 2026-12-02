@@ -453,7 +453,7 @@ extension HashSet where Access == ReadWrite {
         _ = try cursor.writePath(
             path.span,
             typed: { (keyCursor: inout Cursor<ReadWrite>) throws(XitDBError) in
-                try keyCursor.writeIfEmpty(key)
+                try keyCursor.writeIfEmptyAsMade(key)
             })
     }
 

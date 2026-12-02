@@ -668,6 +668,40 @@ extension Cursor where Access == ReadWrite {
         }
     }
 
+    /// ``writeIfEmpty(_:)`` for a cursor that the library made itself in
+    /// the same call, with nothing of a caller's run since: it decides by
+    /// the cursor's own copy of the slot, and does not read the slot again.
+    ///
+    /// The public method reads the slot because another cursor may have
+    /// written it since this one was made. Where the library has just made
+    /// the cursor, from the pair a walk has just read or written, or by
+    /// reading the slot on the line before, nothing has: the copy is the
+    /// slot, both of the public method's conditions come to "the copy is
+    /// empty", and its read is spent for nothing. This is the original's
+    /// rule, which its author keeps for every call; here it is used only
+    /// where it writes what the public method writes.
+    ///
+    /// The checks are the public method's, in its order, so that every
+    /// refusal comes as it came and where it came. It is for the key that
+    /// is stored with a hash map's or a set's entry, and for nothing else:
+    /// a cursor that a caller has held is not fresh, and takes the public
+    /// method.
+    ///
+    /// - Throws: As ``writeIfEmpty(_:)``, but for what reading the slot
+    ///   throws there.
+    mutating func writeIfEmptyAsMade(_ data: WritableData) throws(XitDBError) {
+        let path: InlineArray<1, PathPart> = [.write(data)]
+        if engine.transactionStart != nil {
+            try checkWritable(path.span)
+        } else {
+            try checkReadable()
+        }
+        try checkData(path.span)
+        if slotPointer.slot.isEmpty {
+            try write(data)
+        }
+    }
+
     /// Writes a byte array to the slot piece by piece, without having it in
     /// memory as a whole.
     ///
