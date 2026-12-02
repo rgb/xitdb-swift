@@ -542,7 +542,7 @@ extension Database {
         // A copy from 0 onto a file was written into a new file. Its root
         // header and its sync commit nothing yet: a failure of either is
         // thrown as it came, and the caller goes back to the old file.
-        try writeRootHeaderOfANewFile()
+        let size = try writeRootHeaderOfANewFile()
         try storage.sync(.afterRootHeader)
         // The new file is whole and on the disk as far as the storage's
         // durability asks: now it is given the old file's name, which is
@@ -550,12 +550,16 @@ extension Database {
         // the name was not given, and the old file is the database. If it
         // fails with the replacement ended, the new file has the name and
         // the directory could not be synced: the commit stands, and the
-        // storage is owed a sync, which makes the directory's too.
+        // storage is owed a sync, which asks for the directory's too. The
+        // engine holds the copy's size from here, as it holds a commit
+        // whose sync failed, so that a sync of the database's that fails
+        // says of this commit too that it stands and is not synced.
         do throws(XitDBError) {
             try storage.commitReplacement()
         } catch {
             guard storage.isReplacing else {
                 hasUnsyncedCommit = true
+                heldCommittedSize = size
                 throw .commitNotSynced(error)
             }
             throw error

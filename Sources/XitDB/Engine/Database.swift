@@ -639,10 +639,11 @@ public final class Database {
     /// are the sync's to write. They are the committed size this database
     /// holds for the last commit it knows, from that commit until a sync
     /// passes, which after a commit in doubt that follows one not synced
-    /// is the earlier commit's. Where it holds none, as on a database just
-    /// opened, they are the bytes the storage reads, read and written
-    /// back. Ask the database for this sync, and not the storage, which
-    /// writes nothing before its own.
+    /// is the earlier commit's, and after a full copy onto a file whose
+    /// directory could not be synced the copy's. Where it holds none, as
+    /// on a database just opened, they are the bytes the storage reads,
+    /// read and written back. Ask the database for this sync, and not the
+    /// storage, which writes nothing before its own.
     ///
     /// It is a call of the database that writes, as a transaction is. A
     /// second ``Database`` on a storage that another one writes to must
@@ -661,14 +662,20 @@ public final class Database {
     /// ``BufferedFileStorage`` flushes. It promises what a commit that
     /// returned promises at the storage's durability, and no more.
     ///
-    /// When it throws, nothing has changed for this database: its commits
-    /// stand, and are still not known to be on the disk. The error is the
-    /// storage's, as it came, and not one of a commit's two: a
-    /// ``XitDBError/storageFailure(errno:)`` here is of the kind
-    /// ``XitDBError/Kind/storage`` and means what that kind says, that
-    /// asking again later is the right answer. It is the sync's error: a
-    /// write that waits on this sync is still what its commit was,
-    /// committed and not known to be on the disk.
+    /// When it throws, nothing has changed for this database, and the
+    /// error says which of two it was. Where the database holds a commit
+    /// that is not synced, the error is
+    /// ``XitDBError/commitNotSynced(_:)``, with the storage's error
+    /// inside: the commit stands, and is still not known to be on the
+    /// disk. That is what a write that waits on this sync is to be told,
+    /// and a handler that goes by an error's kind tells it unaided; for
+    /// the caller of this method it means that the sync is still owed, to
+    /// be asked for again or made by the next commit. Where the database
+    /// holds none, on a database just opened, after a commit in doubt, or
+    /// after a root header's write that committed nothing, the error is
+    /// the storage's as it came: a ``XitDBError/storageFailure(errno:)``
+    /// there is of the kind ``XitDBError/Kind/storage`` and means what
+    /// that kind says, that asking again later is the right answer.
     ///
     /// After ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it
     /// does not say whether the commit stands: ask ``committedSize`` for
@@ -676,17 +683,27 @@ public final class Database {
     ///
     /// - Throws: ``XitDBError/nestedTopLevelWrite`` inside a transaction,
     ///   before the storage is asked: the sync says that a commit is
-    ///   complete, and a transaction's bytes are not one.
-    ///   ``XitDBError/storageFailure(errno:)`` if the storage's sync or its
-    ///   flush fails, or the read or the write of the root header;
-    ///   ``XitDBError/endOfStream`` if, where no size is held, the storage
-    ///   ends before the root header does; ``XitDBError/storageClosed`` if
-    ///   a file storage has been closed, and whatever a storage of the
-    ///   caller's own throws.
+    ///   complete, and a transaction's bytes are not one. Where the
+    ///   database holds a commit that is not synced,
+    ///   ``XitDBError/commitNotSynced(_:)`` with what the storage threw
+    ///   inside. Where it holds none, what the storage threw, as it came:
+    ///   ``XitDBError/storageFailure(errno:)`` if its sync or its flush
+    ///   fails, or the read or the write of the root header;
+    ///   ``XitDBError/endOfStream`` if the storage ends before the root
+    ///   header does; ``XitDBError/storageClosed`` if a file storage has
+    ///   been closed; and whatever a storage of the caller's own throws.
     public func sync() throws(XitDBError) {
         guard transactionStart == nil else { throw .nestedTopLevelWrite }
-        try writeTheRootHeaderAgain()
-        try storage.sync(.afterRootHeader)
+        do throws(XitDBError) {
+            try writeTheRootHeaderAgain()
+            try storage.sync(.afterRootHeader)
+        } catch {
+            // A commit this database holds stands, whatever failed here,
+            // and is still not known to be on the disk: the error says so.
+            // Where none is held, no commit of this database's is known to
+            // be unsynced, and the storage's error is its own.
+            throw heldCommittedSize != nil ? .commitNotSynced(error) : error
+        }
         nothingIsOwedASync()
     }
 
@@ -697,8 +714,8 @@ public final class Database {
     ///
     /// Where the engine holds the size of a commit it made, that size is
     /// written, from memory: the storage is given again what it was given.
-    /// Where it holds none, after a commit in doubt, or after a full copy
-    /// onto a file whose directory could not be synced, the eight bytes are
+    /// Where it holds none, as on a database just opened or after a
+    /// commit in doubt, the eight bytes are
     /// written as the storage reads them now, so that nothing is decided
     /// here that the engine does not know. Nothing the database reads
     /// changes either way. A write that fails leaves the size held; the
@@ -916,9 +933,13 @@ public final class Database {
     /// so nothing is owed for it and nothing held, and whoever gives the
     /// file its name says what is.
     ///
+    /// - Returns: The committed size written, which is held if the file
+    ///   is given its name and its directory cannot be synced.
     /// - Throws: The storage's error as it came.
-    func writeRootHeaderOfANewFile() throws(XitDBError) {
-        try writeCommittedSize(try storage.length)
+    func writeRootHeaderOfANewFile() throws(XitDBError) -> UInt64 {
+        let size = try storage.length
+        try writeCommittedSize(size)
+        return size
     }
 
     /// Writes a committed size into the root header: eight bytes.

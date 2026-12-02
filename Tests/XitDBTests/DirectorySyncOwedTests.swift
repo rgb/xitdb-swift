@@ -279,15 +279,18 @@ import XitDBHashing
     /// The database's own sync makes the directory's sync, and the
     /// database says until then that a sync is owed: after the copy that
     /// threw, and after a sync of its own that failed on the directory
-    /// again, with the storage's error as it came.
+    /// again, which throws that the commit, the copy, stands and is not
+    /// synced, with the storage's error inside.
     @Test(arguments: kinds)
     func theDatabasesSyncMakesTheDirectorysSync(kind: StorageKind) throws {
         let (copied, failed) = try Self.copiedWithItsDirectoryNotSynced(kind, .full)
         let record = copied.record
         #expect(copied.database.hasUnsyncedCommit)
 
+        // The database holds the copy, so a sync of its own that fails on
+        // the directory again says of it that it stands and is not synced.
         record.directorySyncsFail = true
-        #expect(throws: XitDBError.storageFailure(errno: EIO)) { try copied.database.sync() }
+        #expect(throws: XitDBError.commitNotSynced(.storageFailure(errno: EIO))) { try copied.database.sync() }
         #expect(record.ofTheDirectory == [failed])
         #expect(copied.database.hasUnsyncedCommit)
 

@@ -261,8 +261,9 @@ final class SystemLikeStorage: WritableStorage {
         let (database, storage) = try Self.databaseWithACommitNotSynced()
 
         storage.failsTheSyncAfterARootHeader = true
-        #expect(throws: SystemLikeStorage.failure) { try database.sync() }
-        #expect(throws: SystemLikeStorage.failure) { try database.sync() }
+        let notSynced = XitDBError.commitNotSynced(SystemLikeStorage.failure)
+        #expect(throws: notSynced) { try database.sync() }
+        #expect(throws: notSynced) { try database.sync() }
         storage.failsTheSyncAfterARootHeader = false
         #expect(database.hasUnsyncedCommit)
         #expect(try Self.numberOnTheDisk(storage) == 1)
@@ -437,7 +438,7 @@ final class SystemLikeStorage: WritableStorage {
         let size = try database.committedSize
 
         storage.failsWritesAt = database.header.fileSizePosition
-        #expect(throws: SystemLikeStorage.failure) { try database.sync() }
+        #expect(throws: XitDBError.commitNotSynced(SystemLikeStorage.failure)) { try database.sync() }
         storage.failsWritesAt = nil
         #expect(database.hasUnsyncedCommit)
         #expect(try Self.number(in: database) == 2)

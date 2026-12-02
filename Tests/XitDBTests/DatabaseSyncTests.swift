@@ -237,12 +237,13 @@ final class AskRecordingStorage: WritableStorage {
         #expect(database.hasUnsyncedCommit)
         let size = try database.committedSize
 
-        // While the storage still fails: the storage's error, of the kind
-        // that is answered by asking again, and nothing changed.
+        // While the storage still fails: the database holds the commit,
+        // so the error says that it stands and is not synced, with the
+        // storage's own inside, of the commit's kind; and nothing changed.
         if failure != .theFlushOfABufferedStorage {
             record.asked = []
-            #expect(throws: Self.failure) { try database.sync() }
-            #expect(Self.failure.kind == .storage)
+            #expect(throws: XitDBError.commitNotSynced(Self.failure)) { try database.sync() }
+            #expect(XitDBError.commitNotSynced(Self.failure).kind == .commit)
             #expect(record.asked == [rootHeader, .sync(.full, returned: EIO)])
             #expect(database.hasUnsyncedCommit)
             #expect(try database.committedSize == size)
@@ -286,7 +287,7 @@ final class AskRecordingStorage: WritableStorage {
 
         record.startAnew()
         record.failsTheRootHeadersWrite = true
-        #expect(throws: Self.failure) { try database.sync() }
+        #expect(throws: XitDBError.commitNotSynced(Self.failure)) { try database.sync() }
         #expect(record.asked.isEmpty)
         #expect(database.hasUnsyncedCommit)
         // the commit stands for its database, and the file has the one before
@@ -340,7 +341,9 @@ final class AskRecordingStorage: WritableStorage {
 
     /// On a file storage that has been closed, alone or under a buffered
     /// storage, it throws that the storage is closed, as the storage does,
-    /// and no call is made.
+    /// and no call is made. Where the database held a commit that was not
+    /// synced when its storage was closed, the error says of that commit
+    /// that it stands and is not synced, with the closing inside.
     @Test(arguments: [false, true])
     func onAClosedStorageItThrowsThatItIsClosed(buffered: Bool) throws {
         let directory = try TemporaryDirectory()
@@ -349,6 +352,59 @@ final class AskRecordingStorage: WritableStorage {
         #expect(file.close())
         #expect(throws: XitDBError.storageClosed) { try database.sync() }
         #expect(record.asked.isEmpty)
+
+        let second = try TemporaryDirectory()
+        let (held, _, heldFile) = try Self.database(buffered: buffered, .full, at: second.path(), record)
+        record.failsTheSyncsAfterTheRootHeader = true
+        #expect(Self.error(ofPutting: 2, in: held) == .commitNotSynced(Self.failure))
+        #expect(heldFile.close())
+        #expect(throws: XitDBError.commitNotSynced(.storageClosed)) { try held.sync() }
+    }
+
+    // MARK: What it throws: by whether the database holds a commit
+
+    /// Where the database holds no commit that is not synced, a sync of
+    /// its own that fails throws the storage's error as it came, of the
+    /// storage's kind: on a database whose commits are synced, on one just
+    /// opened, and after a root header's write that committed nothing,
+    /// though a sync is owed then. Where it holds one, the error is
+    /// `commitNotSynced` with the storage's inside, of the commit's kind:
+    /// what a write that waits on the sync is to be told.
+    @Test func aSyncThatFailsSaysWhetherACommitStandsUnsynced() throws {
+        // nothing held: commits synced
+        let (database, storage) = try Self.databaseInAStorageOfTheCallersOwn()
+        storage.failsTheSyncAfterARootHeader = true
+        #expect(throws: Self.failure) { try database.sync() }
+        #expect(Self.failure.kind == .storage)
+        #expect(!database.hasUnsyncedCommit)
+
+        // nothing held: a database just opened on the same storage
+        let opened = try Database(opening: storage, hashing: SHA256.self)
+        #expect(throws: Self.failure) { try opened.sync() }
+
+        // nothing held, and a sync owed: a root header's write that wrote
+        // nothing and committed nothing
+        storage.failsTheSyncAfterARootHeader = false
+        storage.failsWritesAt = database.header.fileSizePosition
+        #expect(Self.error(ofPutting: 2, in: database) == Self.failure)
+        #expect(database.hasUnsyncedCommit)
+        #expect(throws: Self.failure) { try database.sync() }
+        storage.failsWritesAt = nil
+        storage.failsTheSyncAfterARootHeader = true
+        #expect(throws: Self.failure) { try database.sync() }
+        #expect(database.hasUnsyncedCommit)
+
+        // a commit held: the sync after it failed
+        storage.failsTheSyncAfterARootHeader = true
+        let notSynced = XitDBError.commitNotSynced(Self.failure)
+        #expect(Self.error(ofPutting: 2, in: database) == notSynced)
+        #expect(throws: notSynced) { try database.sync() }
+        #expect(notSynced.kind == .commit)
+        // and made good, nothing is held again
+        storage.failsTheSyncAfterARootHeader = false
+        try database.sync()
+        storage.failsTheSyncAfterARootHeader = true
+        #expect(throws: Self.failure) { try database.sync() }
     }
 
     // MARK: Whether a sync is owed
@@ -401,7 +457,7 @@ final class AskRecordingStorage: WritableStorage {
         // again not synced
         #expect(Self.error(ofPutting: 3, in: database) == .commitNotSynced(Self.failure))
         #expect(database.hasUnsyncedCommit)
-        #expect(throws: Self.failure) { try database.sync() }
+        #expect(throws: XitDBError.commitNotSynced(Self.failure)) { try database.sync() }
         #expect(database.hasUnsyncedCommit)
 
         // a transaction whose body throws commits nothing and syncs nothing

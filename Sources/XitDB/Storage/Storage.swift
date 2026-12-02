@@ -153,7 +153,9 @@ public protocol WritableStorage: AnyObject, ReadableStorage {
     ///   ``XitDBError/commitNotSynced(_:)`` with this error inside;
     ///   through a ``BufferedFileStorage`` the root header can still be in
     ///   the buffer and not in the file. In ``Database/sync()`` the
-    ///   database throws this error as it came.
+    ///   database throws ``XitDBError/commitNotSynced(_:)`` with this
+    ///   error inside where it holds a commit that is not synced, and this
+    ///   error as it came where it holds none.
     func sync(_ point: SyncPoint) throws(XitDBError)
 }
 
