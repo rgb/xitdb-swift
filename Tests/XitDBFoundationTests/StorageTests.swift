@@ -127,10 +127,10 @@ import XitDBHashing
         // reader that asks for one among them; a reader that asks for none
         // opens.
         let locked = try FileStorage(url: url, access: .create, durability: .none, lock: .exclusive)
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try BufferedFileStorage(url: url, access: .readWrite, lock: .exclusive)
         }
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try ReadOnlyFileStorage(url: url, lock: .shared)
         }
         #expect(throws: Never.self) { _ = try ReadOnlyFileStorage(url: url) }
@@ -174,7 +174,7 @@ import XitDBHashing
                     try BufferedFileStorage(path: path, access: .create, bufferLimit: 4096),
                     try ReadOnlyFileStorage(path: path, reading: .memoryMap)) == 42)
             #expect(try ReadOnlyFileStorage(path: path, reading: .memoryMap).requestedReading == .memoryMap)
-            #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+            #expect(throws: XitDBError.lockHeld) {
                 let first = try FileStorage(path: path, access: .readWrite, lock: .exclusive)
                 _ = try BufferedFileStorage(path: path, access: .readWrite, lock: .exclusive)
                 _ = first
@@ -192,7 +192,7 @@ import XitDBHashing
             #expect(throws: XitDBError.storageFailure(errno: ENOENT)) {
                 try BufferedFileStorage(path: missing, access: .readWrite)
             }
-            #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+            #expect(throws: XitDBError.lockHeld) {
                 let first = try FileStorage(path: path, access: .readWrite, lock: .exclusive)
                 _ = try ReadOnlyFileStorage(path: path, lock: .shared)
                 _ = first

@@ -753,6 +753,9 @@ final class ScriptRunner {
         // A linked array list's size past 2^64 - 1, as the original names it
         // since `88c63db`.
         case .overflow: "Overflow"
+        // No script asks for a lock: the original takes an open file and
+        // locks nothing itself.
+        case .lockHeld: "LockHeld"
         }
     }
 

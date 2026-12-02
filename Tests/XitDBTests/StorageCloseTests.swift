@@ -409,7 +409,7 @@ import XitDBHashing
         // its position,
         #expect(lseek(given, 0, SEEK_CUR) == 5)
         // and its lock, which a second opener is still refused.
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try FileStorage(path: other.path(), access: .readWrite, lock: .exclusive)
         }
         withExtendedLifetime(first) {}
@@ -425,7 +425,7 @@ import XitDBHashing
         let subject = try Subject(kind)
         let path = subject.directory.path()
         let snapshot = try subject.database().snapshot()
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try FileStorage(path: path, access: .readWrite, lock: .exclusive)
         }
 
@@ -662,7 +662,7 @@ import XitDBHashing
             next = try FileStorage(path: directory.path(), access: .readWrite, lock: .exclusive)
         }
         // the first storage has gone: the second still holds its lock
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try FileStorage(path: directory.path(), access: .readWrite, lock: .exclusive)
         }
         #expect(try readBytes(try #require(next), at: 0, count: 3) == [1, 2, 3])

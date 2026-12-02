@@ -247,7 +247,7 @@ import Testing
             try HashMap<ReadWrite>(database.rootCursor).put(.uint(1), forHash: sha1("a").bytes)
             snapshot = try database.snapshot()
             // While the storage lives the lock is held.
-            #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+            #expect(throws: XitDBError.lockHeld) {
                 try FileStorage(path: path, access: .readWrite, durability: .none, lock: .exclusive)
             }
         }

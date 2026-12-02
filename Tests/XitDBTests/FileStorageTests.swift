@@ -310,17 +310,17 @@ private func descriptorsOpen(on path: String) throws -> Int {
         #expect(try descriptorsOpen(on: path) == 1)
 
         for access in [FileAccess.readWrite, .create, .truncate] {
-            #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK), "\(access)") {
+            #expect(throws: XitDBError.lockHeld, "\(access)") {
                 try FileStorage(path: path, access: access, lock: .exclusive)
             }
             #expect(try descriptorsOpen(on: path) == 1, "\(access)")
-            #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK), "\(access)") {
+            #expect(throws: XitDBError.lockHeld, "\(access)") {
                 try BufferedFileStorage(path: path, access: access, lock: .exclusive)
             }
             #expect(try descriptorsOpen(on: path) == 1, "\(access)")
         }
         // and a reader that asks for a lock, which it cannot have
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK), "to be read") {
+        #expect(throws: XitDBError.lockHeld, "to be read") {
             try ReadOnlyFileStorage(path: path, lock: .shared)
         }
         #expect(try descriptorsOpen(on: path) == 1, "to be read")
@@ -334,23 +334,50 @@ private func descriptorsOpen(on path: String) throws -> Int {
     @Test func aSecondExclusiveLockFailsAtOnce() throws {
         let directory = try TemporaryDirectory()
         let holder = try FileStorage(path: directory.path(), access: .create, lock: .exclusive)
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try FileStorage(path: directory.path(), access: .create, lock: .exclusive)
         }
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try FileStorage(openedToBeReadAt: directory.path(), lock: .shared)
         }
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try BufferedFileStorage(path: directory.path(), access: .create, lock: .exclusive)
         }
         try holder.flush()
+    }
+
+    /// A lock that another opener's keeps out is an error of its own, with
+    /// no number of the system's to compare, whichever of the two locks is
+    /// asked for and whichever is held. Any other failure of the system's
+    /// call keeps its number: here a descriptor that is no file's.
+    @Test func aLockAnotherHoldsIsAnErrorOfItsOwnAndAnotherFailureKeepsItsNumber() throws {
+        let directory = try TemporaryDirectory()
+        let path = directory.path()
+        do {
+            let holder = try FileStorage(path: path, access: .create, lock: .exclusive)
+            for lock in [FileLock.shared, .exclusive] {
+                let refusal = #expect(throws: XitDBError.self) { try ReadOnlyFileStorage(path: path, lock: lock) }
+                #expect(refusal == .lockHeld, "\(lock)")
+                #expect(refusal?.code.rawValue == "lockHeld")
+                #expect(refusal?.kind == .storage)
+                #expect(refusal != .storageFailure(errno: EWOULDBLOCK))
+            }
+            try holder.flush()
+        }
+        do {
+            let holder = try ReadOnlyFileStorage(path: path, lock: .shared)
+            #expect(throws: XitDBError.lockHeld) { try FileStorage(path: path, access: .readWrite, lock: .exclusive) }
+            #expect(holder.isMemoryMapped == false)
+        }
+        #expect(throws: XitDBError.storageFailure(errno: EBADF)) { try Platform.lockFile(-1, .exclusive) }
+        #expect(throws: XitDBError.storageFailure(errno: EBADF)) { try Platform.lockFile(-1, .shared) }
     }
 
     @Test func sharedLocksCoexistAndKeepOutAnExclusiveOne() throws {
         let directory = try TemporaryDirectory()
         let first = try FileStorage(path: directory.path(), access: .create, lock: .shared)
         let second = try FileStorage(openedToBeReadAt: directory.path(), lock: .shared)
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try FileStorage(path: directory.path(), access: .create, lock: .exclusive)
         }
         try first.flush()
@@ -386,7 +413,7 @@ private func descriptorsOpen(on path: String) throws -> Int {
         let directory = try TemporaryDirectory()
         let holder = try FileStorage(path: directory.path(), access: .create, lock: .exclusive)
         try writeBytes(holder, [1, 2, 3], at: 0)
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try FileStorage(path: directory.path(), access: .truncate, lock: .exclusive)
         }
         #expect(try directory.contents() == [1, 2, 3])

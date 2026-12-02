@@ -14,7 +14,7 @@
 /// ``byteWriterOpen``, ``structuralSlot``, ``emptyLastMoment``,
 /// ``storageNotEmpty``, ``invalidCount``, ``invalidUTF8``,
 /// ``noKeyHashing``, ``subCollectionSnapshot``, ``snapshotOverwritten``,
-/// ``memoryMapNeedsLock`` and ``storageClosed``.
+/// ``memoryMapNeedsLock``, ``storageClosed`` and ``lockHeld``.
 ///
 /// Two errors are equal when they are the same case with the same values.
 /// Two ``callerError(_:)`` are equal when the errors they carry are of the
@@ -220,10 +220,11 @@ public enum XitDBError: Error, Sendable {
     case notImplemented
 
     /// The storage refused, or the system did: `ENOENT` for a missing file,
-    /// `EWOULDBLOCK` for a lock that is held, `EACCES` for a file the
-    /// process may not open as asked, `ENOSPC` for a full disk, `EINVAL`
-    /// for a path with a NUL byte in it, `ENOMEM` for memory the system
-    /// would not give an in-memory database that had to grow.
+    /// `EACCES` for a file the process may not open as asked, `ENOSPC` for
+    /// a full disk, `EINVAL` for a path with a NUL byte in it, `ENOMEM`
+    /// for memory the system would not give an in-memory database that had
+    /// to grow. A lock that another opener holds is not among them: it is
+    /// ``lockHeld``.
     ///
     /// - Parameter errno: The system's number for the error, also where the
     ///   storage refuses before it calls the system, as it does for the
@@ -402,6 +403,22 @@ public enum XitDBError: Error, Sendable {
     /// ``invalidBTreeNode``, and a counted hash map's or set's put
     /// ``invalidCount``.
     case overflow
+
+    /// A file storage asked for a lock on its file that another opener's
+    /// lock keeps out: ``FileLock/exclusive`` while any lock is held on the
+    /// file, or ``FileLock/shared`` while an exclusive one is. A lock is
+    /// never waited for, so this is thrown at once, when the storage is
+    /// opened, and nothing of the file has been changed: a file opened with
+    /// ``FileAccess/truncate`` is emptied only once its lock is held.
+    ///
+    /// It says that the file is in use, by this process or another, which
+    /// is a state and not a fault: the opener waits and opens again, or
+    /// reports that a writer is running. The original takes an open file
+    /// and locks nothing itself, so it has no error of this meaning; the
+    /// system's number for it, `EWOULDBLOCK`, is no longer given as
+    /// ``storageFailure(errno:)``. Any other failure of the system's call,
+    /// as on a volume that has no locks, still is.
+    case lockHeld
 }
 
 extension XitDBError: Equatable {
@@ -498,6 +515,7 @@ extension XitDBError: Equatable {
         case .untrustedRootHeader: 40
         case .storageClosed: 41
         case .overflow: 42
+        case .lockHeld: 43
         }
     }
 }

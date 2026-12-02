@@ -69,10 +69,10 @@ public final class ReadOnlyFileStorage: ReadableStorage {
     ///     volume that goes away, and on iOS for a file whose data
     ///     protection makes it unreadable while the device is locked.
     /// - Throws: ``XitDBError/storageFailure(errno:)`` if the file cannot
-    ///   be opened, `ENOENT` where there is none at the path, or the lock
-    ///   cannot be had at once. A path with a NUL byte in it is refused
-    ///   with `EINVAL`, rather than opening the file that the part before
-    ///   the NUL names.
+    ///   be opened, `ENOENT` where there is none at the path;
+    ///   ``XitDBError/lockHeld`` if another opener's lock keeps out the one
+    ///   asked for. A path with a NUL byte in it is refused with `EINVAL`,
+    ///   rather than opening the file that the part before the NUL names.
     public convenience init(
         path: String,
         lock: FileLock? = nil,

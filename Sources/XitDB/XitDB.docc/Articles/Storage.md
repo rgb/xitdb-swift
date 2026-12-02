@@ -252,8 +252,8 @@ let writer = try BufferedFileStorage(
     path: "main.db", access: .create, lock: .exclusive)
 ```
 
-A ``FileLock`` is never waited for. If it cannot be had at once, opening fails with ``XitDBError/storageFailure(errno:)`` carrying
-`EWOULDBLOCK`, and you decide whether to try again. It is advisory, so it keeps out only those who ask for one too. A reader need
+A ``FileLock`` is never waited for. If another opener's lock keeps it out, opening fails with ``XitDBError/lockHeld``, and you
+decide whether to try again. It is advisory, so it keeps out only those who ask for one too. A reader need
 not ask: it does not get in the writer's way, and it gets a consistent view without one. A reader that takes a ``FileLock/shared``
 lock does keep the writer out, and holds that lock until its storage goes away or is closed. A writer
 of this package that asks for its lock is refused while any reader holds one; one that waits for its lock, as the writer in the
@@ -265,8 +265,8 @@ between processes is moot, since an app's own files are not open to other proces
 
 A program that starts child processes has one thing more to know. A child holds a copy of every open file, and a lock with it,
 from the moment it is made until it starts its own program. So a lock asked for on a file this process has just closed, as when a
-storage is opened again or a file is recovered, can be refused with `EWOULDBLOCK` for a moment while a child is being started on
-another thread. The library opens its files close-on-exec, which makes that moment short and cannot take it away: ask again, or
+storage is opened again or a file is recovered, can be refused with ``XitDBError/lockHeld`` for a moment while a child is being
+started on another thread. The library opens its files close-on-exec, which makes that moment short and cannot take it away: ask again, or
 start no child while a locked file is being opened again.
 
 ### Closing a file

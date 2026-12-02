@@ -213,7 +213,7 @@ import Testing
             let opening = Result { () throws(XitDBError) -> FileStorage in
                 try FileStorage(path: path, access: .readWrite, lock: .exclusive)
             }
-            if case .failure(let error) = opening { return error == .storageFailure(errno: EWOULDBLOCK) }
+            if case .failure(let error) = opening { return error == .lockHeld }
             return false
         }
         let platform = FileCalls()

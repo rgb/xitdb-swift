@@ -39,7 +39,7 @@ import XitDBHashing
     private static let name = "my café 100% notes.db"
 
     /// The error of an opener that is refused the lock.
-    private static let busy = XitDBError.storageFailure(errno: EWOULDBLOCK)
+    private static let busy = XitDBError.lockHeld
 
     /// A database with one value in a new file, its writer gone, its keys
     /// hashed with SHA-256, or with SHA-1 for a file whose hashes are of

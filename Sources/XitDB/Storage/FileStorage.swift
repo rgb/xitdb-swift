@@ -92,9 +92,9 @@ public enum Durability: String, Sendable, CaseIterable, Codable {
 /// and holds until it goes away or is closed.
 ///
 /// Locks are advisory: they keep out only other openers that ask for a lock
-/// too. The lock is never waited for. If it cannot be had at once, opening
-/// the storage fails with ``XitDBError/storageFailure(errno:)`` carrying
-/// `EWOULDBLOCK`.
+/// too. The lock is never waited for. If another opener holds one that
+/// keeps this one out, opening the storage fails with
+/// ``XitDBError/lockHeld``.
 ///
 /// The raw value of a case is its name, the word a configuration holds for
 /// it: `FileLock(rawValue: "exclusive")` is ``exclusive``, and a word that
@@ -877,10 +877,11 @@ public final class FileStorage: WritableStorage {
     ///     unreadable while the device is locked.
     /// - Throws: ``XitDBError/memoryMapNeedsLock`` if the map is asked for
     ///   without the lock it needs, before the file is opened;
-    ///   ``XitDBError/storageFailure(errno:)`` if the file cannot be
-    ///   opened or the lock cannot be had at once. A path with a NUL byte in
-    ///   it is refused with `EINVAL`, rather than opening the file that the
-    ///   part before the NUL names.
+    ///   ``XitDBError/lockHeld`` if another opener's lock keeps out the one
+    ///   asked for; ``XitDBError/storageFailure(errno:)`` if the file
+    ///   cannot be opened. A path with a NUL byte in it is refused with
+    ///   `EINVAL`, rather than opening the file that the part before the
+    ///   NUL names.
     public convenience init(
         path: String,
         access: FileAccess,

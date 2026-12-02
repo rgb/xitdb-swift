@@ -107,7 +107,7 @@ import Testing
         // a second descriptor on the same file is kept out by the lock
         let second = try Platform.openFile(directory.path("test.db.incoming"), .toWrite(.readWrite))
         defer { Platform.closeFile(second) }
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) { try calls.lock(second, .exclusive) }
+        #expect(throws: XitDBError.lockHeld) { try calls.lock(second, .exclusive) }
 
         try calls.rename(directory.path("test.db.incoming"), directory.path())
         #expect(FileManager.default.fileExists(atPath: directory.path()))
@@ -115,7 +115,7 @@ import Testing
         // the lock went with the file to its new name
         let third = try Platform.openFile(directory.path(), .toWrite(.readWrite))
         defer { Platform.closeFile(third) }
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) { try Platform.lockFile(third, .exclusive) }
+        #expect(throws: XitDBError.lockHeld) { try Platform.lockFile(third, .exclusive) }
         #expect(try calls.remove(directory.path()))
         #expect(try !calls.remove(directory.path()))
     }

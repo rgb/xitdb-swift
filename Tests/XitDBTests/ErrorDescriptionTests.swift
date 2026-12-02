@@ -204,6 +204,10 @@ struct CarriedForDescription: Error {
             "a size would pass the largest it can be, 2^64 - 1"
         ),
         (
+            .lockHeld, "lockHeld", .storage,
+            "the file is locked by another opener, and the lock asked for could not be had"
+        ),
+        (
             .callerError(CarriedForDescription(number: 3)), "callerError(XitDBTests.CarriedForDescription(number: 3))",
             .caller,
             "an error of the caller's own: CarriedForDescription(number: 3)"
@@ -234,10 +238,10 @@ struct CarriedForDescription: Error {
         let declared = source[start.upperBound..<end.lowerBound].components(separatedBy: "\n")
             .filter { $0.hasPrefix("    case ") }
             .map { String($0.dropFirst("    case ".count).prefix { $0.isLetter || $0.isNumber }) }
-        #expect(declared.count == 43)
+        #expect(declared.count == 44)
         #expect(XitDBError.Code.allCases.map(\.rawValue) == declared)
-        #expect(Set(declared).count == 43)
-        #expect(Self.table.count == 43)
+        #expect(Set(declared).count == 44)
+        #expect(Self.table.count == 44)
         #expect(Set(Self.table.map(Self.caseName)) == Set(declared))
     }
 
@@ -247,13 +251,13 @@ struct CarriedForDescription: Error {
     /// list the equality's test keeps, which a switch with no default
     /// holds to the enumeration.
     @Test func everyErrorHasTheCodeOfItsCase() {
-        #expect(Self.table.count == 43)
+        #expect(Self.table.count == 44)
         for row in Self.table {
             #expect(row.error.code.rawValue == Self.caseName(row))
             #expect(XitDBError.Code(rawValue: Self.caseName(row)) == row.error.code)
         }
         #expect(Set(Self.table.map(\.error.code)) == Set(XitDBError.Code.allCases))
-        #expect(XitDBError.Code.allCases.count == 43)
+        #expect(XitDBError.Code.allCases.count == 44)
         #expect(Set(ErrorEqualityTests.everyCase.map(\.code)) == Set(XitDBError.Code.allCases))
         #expect(ErrorEqualityTests.everyCase.count == XitDBError.Code.allCases.count)
     }
@@ -297,7 +301,7 @@ struct CarriedForDescription: Error {
     /// switches to each other.
     @Test func errorsThatCarryNothingAreEqualWhenTheirCodesAre() {
         let plain = Self.table.filter { $0.name == Self.caseName($0) }
-        #expect(plain.count == 40)
+        #expect(plain.count == 41)
         for left in plain {
             for right in plain {
                 #expect((left.error == right.error) == (left.error.code == right.error.code))
@@ -407,25 +411,25 @@ struct CarriedForDescription: Error {
             let ofTheKind = Set(XitDBError.Code.allCases.filter { $0.kind == kind })
             #expect(listed[kind] == ofTheKind, "\(Self.heading(of: kind))")
         }
-        #expect(listed.values.reduce(0) { $0 + $1.count } == 43)
+        #expect(listed.values.reduce(0) { $0 + $1.count } == 44)
     }
 
     // MARK: The original's name
 
-    /// The eighteen codes of the port's own, which the original has no
+    /// The nineteen codes of the port's own, which the original has no
     /// error of that meaning for under a name of its own.
     static let thePortsOwn: Set<XitDBError.Code> = [
         .indexOutOfRange, .storageFailure, .callerError, .untrustedRootHeader, .poisonedTransaction, .staleCursor,
         .immutableBytes, .byteWriterOpen, .structuralSlot, .emptyLastMoment, .storageNotEmpty, .invalidCount,
         .invalidUTF8, .noKeyHashing, .subCollectionSnapshot, .snapshotOverwritten, .memoryMapNeedsLock,
-        .storageClosed,
+        .storageClosed, .lockHeld,
     ]
 
     /// The original's name is given for the twenty-five it has and for no
     /// other; it is the case's name with a capital, but for the one the
     /// original spells otherwise; and no two codes have the same.
     @Test func theOriginalsNameIsGivenWhereTheOriginalHasOne() {
-        #expect(Self.thePortsOwn.count == 18)
+        #expect(Self.thePortsOwn.count == 19)
         var names: [String] = []
         for code in XitDBError.Code.allCases {
             guard let name = code.originalName else {

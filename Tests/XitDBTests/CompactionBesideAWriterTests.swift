@@ -115,7 +115,7 @@ import XitDBHashing
         let path = directory.path()
         let writer = try Database(creating: try kind.create(at: path), hashing: SHA256.self)
         for round in 1...3 { try Self.commit(round, through: writer) }
-        let busy = XitDBError.storageFailure(errno: EWOULDBLOCK)
+        let busy = XitDBError.lockHeld
 
         // The task that compacts opens the file itself, to be read, through
         // a map left to the system's reading ahead. It asks for no lock,

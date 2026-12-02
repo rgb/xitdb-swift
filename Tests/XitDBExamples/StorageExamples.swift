@@ -215,11 +215,11 @@ import XitDBHashing
             path: scratch.path("main.db"), access: .create, lock: .exclusive)
 
         // A second writer does not wait: opening it fails at once.
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try BufferedFileStorage(path: scratch.path("main.db"), access: .readWrite, lock: .exclusive)
         }
         // So does a reader who asks for a lock.
-        #expect(throws: XitDBError.storageFailure(errno: EWOULDBLOCK)) {
+        #expect(throws: XitDBError.lockHeld) {
             try ReadOnlyFileStorage(path: scratch.path("main.db"), lock: .shared)
         }
         // A lock is advisory: one who does not ask gets in.

@@ -739,8 +739,9 @@ enum Platform {
 
     /// Takes an advisory lock on the whole file without waiting for it.
     ///
-    /// - Throws: `storageFailure` with the error `flock` reported, which is
-    ///   `EWOULDBLOCK` when the lock is held elsewhere.
+    /// - Throws: `lockHeld` when a lock held elsewhere keeps this one out,
+    ///   which `flock` reports as `EWOULDBLOCK`; `storageFailure` with any
+    ///   other error it reported.
     static func lockFile(_ descriptor: Int32, _ lock: FileLock) throws(XitDBError) {
         let operation: Int32 =
             switch lock {
@@ -750,6 +751,7 @@ enum Platform {
         while true {
             if flock(descriptor, operation | LOCK_NB) == 0 { return }
             let error = errno
+            if error == EWOULDBLOCK { throw .lockHeld }
             if error != EINTR { throw .storageFailure(errno: error) }
         }
     }

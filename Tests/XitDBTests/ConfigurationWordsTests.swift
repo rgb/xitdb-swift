@@ -225,7 +225,7 @@ import XitDBHashing
             try FileStorage(path: path, access: .readWrite, durability: .none, lock: .exclusive).requestedReading
         }
         switch lock {
-        case .some: #expect(second == .failure(.storageFailure(errno: EWOULDBLOCK)))
+        case .some: #expect(second == .failure(.lockHeld))
         case .none: #expect(second == .success(.fileCalls))
         }
     }

@@ -154,7 +154,7 @@ import XitDBHashing
     @Test func itTakesALockOnlyIfAsked() throws {
         let directory = try TemporaryDirectory()
         try Self.write(10, at: directory.path())
-        let busy = XitDBError.storageFailure(errno: EWOULDBLOCK)
+        let busy = XitDBError.lockHeld
         do {
             let writer = try FileStorage(path: directory.path(), access: .readWrite, lock: .exclusive)
             #expect(throws: Never.self) { _ = try ReadOnlyFileStorage(path: directory.path()) }

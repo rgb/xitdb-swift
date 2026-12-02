@@ -57,7 +57,7 @@ import XitDBHashing
     }
 
     /// The error of an opener that is refused the lock.
-    private static let busy = XitDBError.storageFailure(errno: EWOULDBLOCK)
+    private static let busy = XitDBError.lockHeld
 
     /// The bytes under "blob" after a round's commit: long enough that a
     /// few commits pass a page.

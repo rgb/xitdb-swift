@@ -142,7 +142,7 @@ as it is, with no error, and what is answered from it can be wrong.
   copy, and creates over such a creation, which its opening refuses: see <doc:Storage>.
 - **A lock is never waited for.** The original takes no lock itself, and the writer in its README takes an exclusive one with
   Zig's `File.lock`, which waits while another process holds one that conflicts. A ``FileLock`` is had at once or not at all:
-  when it cannot be, opening fails with ``XitDBError/storageFailure(errno:)`` carrying `EWOULDBLOCK`. Both are `flock` locks, so
+  when it cannot be, opening fails with ``XitDBError/lockHeld``, an error the original has no counterpart of. Both are `flock` locks, so
   each side's keeps out the other's, and a reader's ``FileLock/shared`` lock stands the README's writer still while it is held:
   see <doc:Storage>.
 - **A full copy onto a file goes into a new file.** The original makes a sync at 0 in the replica's file: once the bytes offered

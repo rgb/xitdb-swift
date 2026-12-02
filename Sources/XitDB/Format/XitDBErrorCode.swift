@@ -156,6 +156,9 @@ extension XitDBError {
         /// The code of ``XitDBError/overflow``.
         case overflow
 
+        /// The code of ``XitDBError/lockHeld``.
+        case lockHeld
+
         /// Whose an error of this code is: the heading it has in
         /// <doc:Errors>.
         ///
@@ -186,7 +189,7 @@ extension XitDBError {
                 .invalidBTreeNodeKind, .keyOffsetExceeded, .maxShiftExceeded, .endOfStream, .invalidCount,
                 .untrustedRootHeader:
                 .file
-            case .maxSizeExceeded, .storageFailure:
+            case .maxSizeExceeded, .storageFailure, .lockHeld:
                 .storage
             case .callerError:
                 .caller
@@ -236,7 +239,7 @@ extension XitDBError {
             case .indexOutOfRange, .emptyLastMoment, .storageNotEmpty, .storageFailure, .callerError, .invalidCount,
                 .staleCursor, .immutableBytes, .byteWriterOpen, .snapshotOverwritten, .memoryMapNeedsLock,
                 .subCollectionSnapshot, .structuralSlot, .poisonedTransaction, .noKeyHashing, .invalidUTF8,
-                .untrustedRootHeader, .storageClosed:
+                .untrustedRootHeader, .storageClosed, .lockHeld:
                 nil
             }
         }
@@ -291,6 +294,7 @@ extension XitDBError {
         case .untrustedRootHeader: .untrustedRootHeader
         case .storageClosed: .storageClosed
         case .overflow: .overflow
+        case .lockHeld: .lockHeld
         }
     }
 
@@ -433,6 +437,8 @@ extension XitDBError: CustomStringConvertible {
             "the file storage was closed, and nothing can be read or written through it"
         case .overflow:
             "a size would pass the largest it can be, 2^64 - 1"
+        case .lockHeld:
+            "the file is locked by another opener, and the lock asked for could not be had"
         }
     }
 }
@@ -460,7 +466,7 @@ extension XitDBError: CustomDebugStringConvertible {
             .streamTooLong, .endOfStream, .unexpectedWriterPosition, .pathPartMustBeAtEnd, .notImplemented,
             .invalidCount, .staleCursor, .immutableBytes, .byteWriterOpen, .snapshotOverwritten, .memoryMapNeedsLock,
             .subCollectionSnapshot, .structuralSlot, .poisonedTransaction, .noKeyHashing, .invalidUTF8,
-            .storageClosed, .overflow:
+            .storageClosed, .overflow, .lockHeld:
             code.rawValue
         }
     }

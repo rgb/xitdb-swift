@@ -109,10 +109,11 @@ public final class BufferedFileStorage: WritableStorage {
     ///   - bufferLimit: The most bytes to hold before flushing.
     /// - Throws: ``XitDBError/memoryMapNeedsLock`` if the map is asked for
     ///   without the lock it needs, before the file is opened;
-    ///   ``XitDBError/storageFailure(errno:)`` if the file cannot be
-    ///   opened or the lock cannot be had at once. A path with a NUL byte in
-    ///   it is refused with `EINVAL`, rather than opening the file that the
-    ///   part before the NUL names.
+    ///   ``XitDBError/lockHeld`` if another opener's lock keeps out the one
+    ///   asked for; ``XitDBError/storageFailure(errno:)`` if the file
+    ///   cannot be opened. A path with a NUL byte in it is refused with
+    ///   `EINVAL`, rather than opening the file that the part before the
+    ///   NUL names.
     public convenience init(
         path: String,
         access: FileAccess,

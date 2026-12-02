@@ -113,10 +113,12 @@ the end of the last commit that verifies, and leaves the decision to recover to 
 
 ``XitDBError/storageFailure(errno:)`` is the system's refusal, or the one the system would have made, with its error number: a
 memory storage that has to grow asks the system for the memory first, and reports a refusal this way, with `ENOMEM`. The
-commonest others are `ENOENT` for a missing file, `EWOULDBLOCK` for a lock that is held, `EACCES` for a file the process may not
-open as asked, `ENOSPC` for a full disk, and `EINVAL` for a path with a NUL byte in it and, from `XitDBFoundation`, for a URL
-that is no file's. ``XitDBError/maxSizeExceeded`` is a write that would pass a memory storage's limit, which is the machine's
-physical memory where none was named, or what an array can hold if it has none. Their ``XitDBError/kind`` is
+commonest others are `ENOENT` for a missing file, `EACCES` for a file the process may not open as asked, `ENOSPC` for a full
+disk, and `EINVAL` for a path with a NUL byte in it and, from `XitDBFoundation`, for a URL that is no file's.
+``XitDBError/lockHeld`` is a lock asked for on a file that another opener's lock keeps out: the file is in use, and the
+opener waits and opens again, or says that a writer is running. ``XitDBError/maxSizeExceeded`` is a write that would pass a
+memory storage's limit, which is the machine's physical memory where none was named, or what an array can hold if it has
+none. Their ``XitDBError/kind`` is
 ``XitDBError/Kind/storage``. A transaction that fails this way rolls back like any other. The exception is the second sync of a
 commit, which comes after the root header has been rewritten. If that one fails, the call throws, and the commit stands, but it
 may not survive a crash or a power loss.
