@@ -24,8 +24,8 @@ A program that takes the choice from its configuration turns the word into the c
 three words are the cases' names (<doc:Storage>).
 
 ``ReadOnlyFileStorage/requestedReading`` is what was asked, and ``ReadOnlyFileStorage/isMemoryMapped`` what is so: the
-storage's to say, which is why this reader keeps its storage where one that reads and goes opens its database by the
-path (<doc:Storage>). A file on a volume that is not this machine's own is read by file calls though a map was asked
+storage's to say. This reader keeps its storage; one that opens its database by the path asks the storage that database
+hands out, ``ReadOnlyDatabase/fileStorage`` (<doc:Storage>). A file on a volume that is not this machine's own is read by file calls though a map was asked
 for, with no error, and `isMemoryMapped` is `false` from the start. A developer meets that first in a folder of the host
 passed into a Linux virtual machine, or into a container in one, which Linux mounts as 9p, virtiofs or FUSE (a bind
 mount on a Linux host keeps its own kind, and is mapped); the others are a network's file systems, NFS, SMB, Ceph, AFS

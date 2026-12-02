@@ -88,6 +88,25 @@ import XitDBHashing
         return storage.requestedReading
     }
 
+    /// Opened by a URL, the database hands out the storage it opened, as
+    /// one opened by a path does: asked how it reads, whether the map was
+    /// had and whether the URL's path still leads to its file.
+    @Test func aDatabaseOpenedByAURLHandsOutItsStorage() throws {
+        let folder = try Folder()
+        let url = folder.url.appendingPathComponent(Self.name)
+        try Self.write(at: url)
+
+        let database = try ReadOnlyDatabase(url: url, reading: .memoryMap, hashing: SHA256.self)
+        let storage = try #require(database.fileStorage)
+        #expect(storage.requestedReading == .memoryMap)
+        // A scratch folder is on this machine's own volume, which is mapped.
+        #expect(storage.isMemoryMapped)
+        #expect(try storage.isStillAtPath)
+        #expect(database.fileStorage === storage)
+        #expect(try ReadOnlyDatabase(url: url).fileStorage?.requestedReading == .fileCalls)
+        #expect(try ReadOnlyDatabase(url: url, hashSize: 32).fileStorage?.isMemoryMapped == false)
+    }
+
     /// A URL opens the file its path names, whatever the name holds, in
     /// both forms; and the arguments are the path initialiser's and reach
     /// it: the hash's size, the lock, and how the file is read.

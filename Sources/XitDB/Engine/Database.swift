@@ -69,6 +69,15 @@ public final class Database {
     /// read-write. Set once, when the read-only database is made.
     var servesAReadOnlyDatabase = false
 
+    /// For an engine under a ``ReadOnlyDatabase`` that reads a
+    /// ``ReadOnlyFileStorage``, that storage, the object the database
+    /// opened or was given: the engine itself holds the file storage
+    /// inside it. Kept here and not in the read-only database, which a
+    /// cursor outlives and makes again over this engine, so that the
+    /// database made again hands out the same object. Set once, when the
+    /// read-only database is made; nothing on a read's path looks at it.
+    var readOnlyFileStorage: ReadOnlyFileStorage?
+
     /// The number of commits this object has made. A write looks at it
     /// before and after, to know whether it committed anything.
     private(set) var commitCount: UInt64 = 0

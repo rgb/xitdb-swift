@@ -188,20 +188,39 @@ private enum ByteSum: KeyHashing {
         #expect(try HashMap(database.rootCursor).value(forKey: "answer", as: UInt64.self) == 42)
     }
 
-    /// `ReadOnlyDatabase.init(path:lock:reading:hashSize:)`: a reader that
-    /// keeps its storage has it to ask.
-    @Test func aReaderThatKeepsItsStorageToAskIt() throws {
+    /// `ReadOnlyDatabase.init(path:lock:reading:hashSize:)`: a reader
+    /// opened by its path asks the storage its database opened.
+    @Test func aReaderByPathAsksTheStorageItsDatabaseOpened() throws {
         let scratch = ScratchDirectory()
         defer { scratch.remove() }
         try Self.writeTheAnswer(at: scratch.path("main.db"))
 
-        // The storage is kept, to be asked.
-        let storage = try ReadOnlyFileStorage(path: scratch.path("main.db"), reading: .memoryMap)
-        let database = try ReadOnlyDatabase(opening: storage)
-        let mapped = storage.isMemoryMapped
+        // The storage the database opened, asked whether the map was had.
+        let database = try ReadOnlyDatabase(path: scratch.path("main.db"), reading: .memoryMap)
+        let mapped = database.fileStorage?.isMemoryMapped ?? false
         // A scratch folder is on this machine's own volume, which is mapped.
         #expect(mapped)
         #expect(try HashMap(database.rootCursor).cursor(forHash: sha256("answer"))?.read(UInt64.self) == 42)
+    }
+
+    /// `ReadOnlyDatabase.fileStorage`: whether the map was had, and whether
+    /// the path still leads to the file the database reads.
+    @Test func theFileStorageOfAReaderSaysWhatItsFileIs() throws {
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+        try Self.writeTheAnswer(at: scratch.path("main.db"))
+
+        let database = try ReadOnlyDatabase(path: scratch.path("main.db"), reading: .memoryMap, hashing: SHA256.self)
+        // Whether the map that was asked for was had.
+        let mapped = database.fileStorage?.isMemoryMapped ?? false
+        // Whether the path still leads to the file this database reads.
+        let current = try database.fileStorage?.isStillAtPath ?? true
+        #expect(mapped)
+        #expect(current)
+        #expect(try HashMap(database.rootCursor).value(forKey: "answer", as: UInt64.self) == 42)
+        // It is the storage's own answer, and the same storage each time.
+        #expect(database.fileStorage?.requestedReading == .memoryMap)
+        #expect(database.fileStorage === database.fileStorage)
     }
 
     /// `FileReading.isThroughAMap`: a writer's lock that follows the way of

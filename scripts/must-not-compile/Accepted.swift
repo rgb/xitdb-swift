@@ -177,6 +177,11 @@ func acceptedReads(path: String, source: Database) throws(XitDBError) -> UInt64 
     // its file, and is a storage to read wherever one is asked for; so is
     // a storage that writes, under the database that only reads.
     if storage.isMemoryMapped, storage.requestedReading == .memoryMap, try storage.isStillAtPath { total += 1 }
+    // A database opened by its path hands out the storage it opened, to be
+    // asked the same, and over a storage it was given it hands out that one.
+    let byPath = try ReadOnlyDatabase(path: path, reading: .memoryMap)
+    if byPath.fileStorage?.isMemoryMapped ?? false, try byPath.fileStorage?.isStillAtPath ?? true { total += 1 }
+    if database.fileStorage === storage { total += 1 }
     let either: any ReadableStorage = total > 0 ? storage : try FileStorage(path: path, access: .readWrite)
     total += try ReadOnlyDatabase(opening: either).committedSize
     return total

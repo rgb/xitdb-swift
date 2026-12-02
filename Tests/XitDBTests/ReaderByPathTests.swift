@@ -17,9 +17,9 @@ import XitDBHashing
 /// is refused lets the file it opened go before the error comes, a lock
 /// with it; and it refuses what the two lines refuse, with their errors.
 ///
-/// The storage a database opened by a path keeps is not handed out, so the
-/// tests that look at it reach it through the engine, as the tests of a
-/// read-only database over a storage of the caller's own do.
+/// These tests reach the storage such a database opened through the
+/// engine, as they did while it was not handed out; that it is handed out
+/// since 0.8.0, and what it then answers, is `ReaderFileStorageTests`.
 @Suite struct ReaderByPathTests {
     /// The three ways a file is read.
     static let readings: [FileReading] = [.fileCalls, .memoryMap, .memoryMapReadAhead]

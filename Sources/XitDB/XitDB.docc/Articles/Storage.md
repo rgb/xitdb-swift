@@ -200,12 +200,12 @@ from one root comes from one commit, and is not affected by what is committed af
 several times the read, and by file calls about as much as the read: a reader that reads much takes the last moment's cursor
 once for each commit it wants to see, and reads through it, as <doc:HowAFileIsRead> shows.
 
-Opened by a path, the database opens the file itself, as a ``ReadOnlyFileStorage`` that it keeps to itself: the form for a
-reader that reads and goes. Such a reader has no storage to ask. It cannot learn whether a memory map it asked for was had
-(<doc:HowAFileIsRead>), nor that its file was replaced under its name, below. A lock it took is let go only when the database
-and the cursors, collections and iterators made from it have gone, and its file is closed when its snapshots have gone too. A
-reader that asks its storage anything, closes it, or lets a lock go at a moment of its choosing opens the storage itself,
-keeps it, and opens the database over it:
+Opened by a path, the database opens the file itself, as a ``ReadOnlyFileStorage``, and hands it out as
+``ReadOnlyDatabase/fileStorage``. The reader asks it whether a memory map it asked for was had (<doc:HowAFileIsRead>) and
+whether its file was replaced under its name, below, and closes it to give up the file, or a lock, at a moment of its
+choosing. Left alone, a lock it took is let go when the database and the cursors, collections and iterators made from it have
+gone, and its file is closed when its snapshots have gone too. A reader can as well open the storage itself, keep it, and open
+the database over it, which is the same in two lines:
 
 ```swift
 // A reader that keeps its storage, to ask it and to close it.
@@ -239,8 +239,8 @@ let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
 
 A reader keeps the file it opened. When the writer brings a new file under the name, as a sync from 0 does
 (<doc:Replication>), or a restore or a deployment replaces the file, the reader goes on reading the old one, whole;
-``ReadOnlyFileStorage/isStillAtPath`` tells it, and it opens the path again. A reader that lives beside such a writer
-therefore keeps its storage.
+``ReadOnlyFileStorage/isStillAtPath`` tells it, asked of the storage it kept or of the one its database hands out, and it
+opens the path again.
 
 ### The lock
 

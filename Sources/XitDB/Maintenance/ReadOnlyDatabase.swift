@@ -17,11 +17,9 @@
 /// ```
 ///
 /// Opened by a path, it opens the file itself, to be read, as a
-/// ``ReadOnlyFileStorage`` that it keeps to itself: the form for a reader
-/// that reads and goes. A reader that asks its storage anything, closes it
-/// or lets a lock go at a moment of its choosing opens the storage, keeps
-/// it and opens the database over it, as ``init(path:lock:reading:hashSize:)``
-/// says.
+/// ``ReadOnlyFileStorage``, which it hands out as ``fileStorage``: what a
+/// reader asks whether the memory map it asked for was had and whether its
+/// file is still at the path, and what it closes.
 ///
 /// It is opened over any ``ReadableStorage``, so a storage of your own that
 /// can only read is enough, and it never writes to the storage it is given,
@@ -66,6 +64,7 @@ public final class ReadOnlyDatabase: ReadableDatabase {
             opening: ReadOnlyDatabase.asTheEngineHoldsIt(storage), hashSize: hashSize,
             random: RandomSource(SystemRandomNumberGenerator()))
         engine.servesAReadOnlyDatabase = true
+        engine.readOnlyFileStorage = storage as? ReadOnlyFileStorage
         engine.readingOwner = self
     }
 
@@ -88,11 +87,12 @@ public final class ReadOnlyDatabase: ReadableDatabase {
             opening: ReadOnlyDatabase.asTheEngineHoldsIt(storage), hashSize: nil,
             random: RandomSource(SystemRandomNumberGenerator()), hasher: KeyHasher(hashing))
         engine.servesAReadOnlyDatabase = true
+        engine.readOnlyFileStorage = storage as? ReadOnlyFileStorage
         engine.readingOwner = self
     }
 
     /// Opens the file at a path to be read, and the database in it: the
-    /// short form, for a reader that reads and goes.
+    /// short form.
     ///
     /// This is ``init(opening:hashSize:)`` over a ``ReadOnlyFileStorage``
     /// opened with the same path, lock and way of reading, and nothing
@@ -103,26 +103,25 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     /// let database = try ReadOnlyDatabase(path: "main.db")
     /// ```
     ///
-    /// The database holds the file from then on, and nothing else does. A
-    /// lock is let go when the database has gone with every cursor,
-    /// collection and iterator made from it, and the file is closed then
-    /// too, or when the last ``Snapshot`` of the database goes if one is
-    /// alive still. Where the file opens and the database in it is
-    /// refused, both happen before the error is thrown.
+    /// The database holds the file from then on. A lock is let go when the
+    /// database has gone with every cursor, collection and iterator made
+    /// from it, and the file is closed then too, or when the last
+    /// ``Snapshot`` of the database goes if one is alive still. Where the
+    /// file opens and the database in it is refused, both happen before
+    /// the error is thrown.
     ///
-    /// The storage is not handed out, so there is nothing to ask it and no
-    /// way to close it. A reader that wants to know whether the map it
-    /// asked for was had (``ReadOnlyFileStorage/isMemoryMapped``), that
-    /// follows a writer which may replace the file under its name and so
-    /// has to ask (``ReadOnlyFileStorage/isStillAtPath``), that closes its
-    /// file (``ReadOnlyFileStorage/close()``), or that lets a lock go at a
-    /// moment of its choosing, opens the storage itself and keeps it:
+    /// The storage it opened is ``fileStorage``. A reader asks it whether
+    /// the map it asked for was had
+    /// (``ReadOnlyFileStorage/isMemoryMapped``), and, where a writer may
+    /// replace the file under its name, whether the file is still at the
+    /// path (``ReadOnlyFileStorage/isStillAtPath``); and it closes its
+    /// file, or lets a lock go, at a moment of its choosing
+    /// (``ReadOnlyFileStorage/close()``):
     ///
     /// ```swift
-    /// // The storage is kept, to be asked.
-    /// let storage = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMap)
-    /// let database = try ReadOnlyDatabase(opening: storage)
-    /// let mapped = storage.isMemoryMapped
+    /// // The storage the database opened, asked whether the map was had.
+    /// let database = try ReadOnlyDatabase(path: "main.db", reading: .memoryMap)
+    /// let mapped = database.fileStorage?.isMemoryMapped ?? false
     /// ```
     ///
     /// - Parameters:
@@ -135,9 +134,9 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     ///   - reading: How the file is read, as
     ///     ``ReadOnlyFileStorage/init(path:lock:reading:)`` says, with what
     ///     a memory map asks of the file. A map that is asked for here and
-    ///     not had, as on a volume that is not this machine's own, is not
-    ///     reported: the file is then read by file calls, to the same
-    ///     result and more slowly.
+    ///     not had, as on a volume that is not this machine's own, is no
+    ///     error: the file is then read by file calls, to the same result
+    ///     and more slowly, and ``fileStorage`` says so.
     ///   - hashSize: The size in bytes the database's hashes must have, or
     ///     `nil` to take whatever the database records.
     /// - Throws: What ``ReadOnlyFileStorage/init(path:lock:reading:)``
@@ -158,9 +157,8 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     ///
     /// This is ``init(path:lock:reading:hashSize:)`` with the hash size
     /// the hasher's, as ``init(opening:hashing:)`` is of
-    /// ``init(opening:hashSize:)``: the short form for a reader that reads
-    /// and goes, with everything said there of the storage it opens and
-    /// keeps to itself.
+    /// ``init(opening:hashSize:)``: the short form, with everything said
+    /// there of the storage it opens and hands out as ``fileStorage``.
     ///
     /// ```swift
     /// let database = try ReadOnlyDatabase(path: "main.db", reading: .memoryMap, hashing: SHA256.self)
@@ -172,7 +170,7 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     ///     ``FileLock/unlocked`` for none, which is what a reader wants. One
     ///     taken here is held for the database's life.
     ///   - reading: How the file is read. A map that is asked for here and
-    ///     not had is not reported.
+    ///     not had is no error: ``fileStorage`` says whether it was.
     ///   - hashing: The hash function of the database's keys. Its
     ///     ``KeyHashing/size`` must be the database's hash size.
     /// - Throws: What ``ReadOnlyFileStorage/init(path:lock:reading:)``
@@ -203,6 +201,36 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     private static func asTheEngineHoldsIt(_ storage: any ReadableStorage) -> any WritableStorage {
         if let reading = storage as? ReadOnlyFileStorage { return reading.file }
         return (storage as? any WritableStorage) ?? ReadingStorage(storage)
+    }
+
+    /// The file storage the database reads: the ``ReadOnlyFileStorage`` it
+    /// opened by its path, or the one it was given to open over. It is
+    /// `nil` over any other storage: a ``MemoryStorage``, a storage of the
+    /// caller's own, and also a ``FileStorage`` or a
+    /// ``BufferedFileStorage`` that this database was opened over, which
+    /// whoever opened it has in hand.
+    ///
+    /// It is what a reader opened by its path asks about its file, and
+    /// what it closes:
+    ///
+    /// ```swift
+    /// let database = try ReadOnlyDatabase(path: "main.db", reading: .memoryMap, hashing: SHA256.self)
+    /// // Whether the map that was asked for was had.
+    /// let mapped = database.fileStorage?.isMemoryMapped ?? false
+    /// // Whether the path still leads to the file this database reads.
+    /// let current = try database.fileStorage?.isStillAtPath ?? true
+    /// ```
+    ///
+    /// It is the same object at every asking, and the one the caller gave
+    /// where the database was opened over a storage, also when it is asked
+    /// of the database that a cursor's `database` gives after the
+    /// first has gone. Closing it closes the file this database reads:
+    /// every read through the database then throws
+    /// ``XitDBError/storageClosed``, as ``ReadOnlyFileStorage/close()``
+    /// says, and a lock the storage held is let go. A ``Snapshot`` taken
+    /// before goes on reading its commit.
+    public var fileStorage: ReadOnlyFileStorage? {
+        engine.readOnlyFileStorage
     }
 
     /// A read-only cursor at the root, which every read starts from.
