@@ -191,6 +191,72 @@ import Testing
 
     // MARK: The lock
 
+    /// The new file is locked as the old one is, whichever lock the writer
+    /// holds, before a byte is written to it: with the shared lock an
+    /// opener that asks for the exclusive one on the new file is refused
+    /// and one that asks for the shared one is not, and with the exclusive
+    /// lock both are refused. The writer's own path keeps its lock across
+    /// the replacement.
+    @Test(arguments: [FileLock.shared, .exclusive], [Kind.file, .bufferedFile])
+    func theNewFileIsLockedAsTheOldOneIs(lock: FileLock, kind: Kind) throws {
+        let directory = try Self.folder()
+        let path = directory.path()
+        /// Whether an opener that asks for a lock on a file is refused it.
+        func isRefused(_ asked: FileLock, at path: String) -> Bool {
+            let opening = Result { () throws(XitDBError) in
+                try FileStorage(path: path, access: .readWrite, lock: asked).requestedReading
+            }
+            return opening == .failure(.lockHeld)
+        }
+
+        let writer = try Self.writer(kind, at: path, lock: lock)
+        #expect(isRefused(.exclusive, at: path))
+        #expect(isRefused(.shared, at: path) == (lock == .exclusive))
+
+        try writer.beginReplacement()
+        #expect(isRefused(.exclusive, at: Self.incoming(directory)))
+        #expect(isRefused(.shared, at: Self.incoming(directory)) == (lock == .exclusive))
+        #expect(isRefused(.exclusive, at: path))
+        try Self.writeTheNewBytes(writer)
+        try writer.commitReplacement()
+
+        // The path is the new file's, and it is locked as the old one was.
+        #expect(try directory.contents() == Self.new)
+        #expect(isRefused(.exclusive, at: path))
+        #expect(isRefused(.shared, at: path) == (lock == .exclusive))
+    }
+
+    /// The old file's lock is let go when the replacement ends, whichever
+    /// lock it was, though something still holds the old file open, as a
+    /// snapshot taken before does: an opener of the old file that asks for
+    /// the exclusive lock then has it. Before the replacement it is
+    /// refused.
+    @Test(arguments: [FileLock.shared, .exclusive], [Kind.file, .bufferedFile])
+    func theOldFilesLockIsLetGoWhenTheReplacementEnds(lock: FileLock, kind: Kind) throws {
+        let directory = try Self.folder()
+        let path = directory.path()
+        // A descriptor of this test's own on the old file, opened by its
+        // name while it has it.
+        let onTheOldFile = try FileCalls().open(path, .readWrite)
+        defer { close(onTheOldFile) }
+
+        let writer = try Self.writer(kind, at: path, lock: lock)
+        // What a snapshot holds: the old file's descriptor, kept open.
+        let held = writer.file.snapshotSource(upTo: 1, committedSizeAt: 0)
+        #expect(throws: XitDBError.lockHeld) { try Platform.lockFile(onTheOldFile, .exclusive) }
+
+        try writer.beginReplacement()
+        #expect(throws: XitDBError.lockHeld) { try Platform.lockFile(onTheOldFile, .exclusive) }
+        try Self.writeTheNewBytes(writer)
+        try writer.commitReplacement()
+
+        #expect(throws: Never.self) { try Platform.lockFile(onTheOldFile, .exclusive) }
+        Platform.unlockFile(onTheOldFile)
+        withExtendedLifetime(held.descriptor) {}
+        // The new file, under the name, is locked still.
+        #expect(throws: XitDBError.lockHeld) { _ = try FileStorage(path: path, access: .readWrite, lock: .exclusive) }
+    }
+
     /// The path's file is never without its writer's lock across a
     /// replacement: a second writer that asks for the lock is refused
     /// before the new file is made, when the new file is about to be given
