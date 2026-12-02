@@ -423,8 +423,10 @@ import Testing
     // MARK: What is left behind, and a path that is a link
 
     /// A file left beside the database by a copy that did not end is
-    /// removed by a writer that opens the database with its lock, and left
-    /// alone by a reader and by a writer that holds no lock.
+    /// removed by a writer that opens the database with its lock, the
+    /// exclusive one, and left alone by a reader, by a writer that holds no
+    /// lock, and by a writer that holds the shared lock, which does not
+    /// say that nobody else is writing the file.
     @Test func aLeftoverIsRemovedByAWriterWithTheLockAndLeftAloneByOthers() throws {
         let directory = try Self.folder()
         #expect(FileManager.default.createFile(atPath: Self.incoming(directory), contents: Data([1, 2, 3])))
@@ -437,6 +439,10 @@ import Testing
             #expect(Self.exists(Self.incoming(directory)), "a writer without the lock leaves it")
             _ = try BufferedFileStorage(path: directory.path(), access: .readWrite)
             #expect(Self.exists(Self.incoming(directory)), "a buffered writer without the lock leaves it")
+            _ = try FileStorage(path: directory.path(), access: .readWrite, lock: .shared)
+            #expect(Self.exists(Self.incoming(directory)), "a writer with the shared lock leaves it")
+            _ = try BufferedFileStorage(path: directory.path(), access: .readWrite, lock: .shared)
+            #expect(Self.exists(Self.incoming(directory)), "a buffered writer with the shared lock leaves it")
         }
         _ = try FileStorage(path: directory.path(), access: .readWrite, lock: .exclusive)
         #expect(!Self.exists(Self.incoming(directory)), "the writer with the lock removes it")
