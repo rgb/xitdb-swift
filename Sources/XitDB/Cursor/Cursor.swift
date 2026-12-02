@@ -516,6 +516,7 @@ extension Cursor where Access == ReadWrite {
         let frozenAt = self.frozenAt
         let commitsBefore = engine.commitCount
         let writesBefore = engine.writesIssued
+        let transactionsBefore = engine.transactionNumber
         // A cursor this operation gives back, the callback's or the result,
         // is stamped with the freezes as they were when the operation
         // began: a freeze the operation itself makes, a concat's or a
@@ -541,7 +542,17 @@ extension Cursor where Access == ReadWrite {
             // write had already written something: what it left cannot be
             // undone short of the whole transaction, which is poisoned.
             if engine.transactionStart == nil {
-                try? engine.truncate()
+                // And only where a transaction began. One that could not
+                // begin, as on a storage that has stopped reading, wrote
+                // nothing: there is nothing of it to discard, and the cut
+                // would ask the storage for the committed size once more,
+                // which is the read that has just failed. What an earlier
+                // failure left is cut by the next transaction that begins,
+                // before it writes. (Zig cuts here whenever the error
+                // leaves the outermost write.)
+                if engine.transactionNumber != transactionsBefore {
+                    try? engine.truncate()
+                }
             } else if engine.writesIssued != writesBefore {
                 engine.poison()
             }
@@ -875,7 +886,15 @@ extension Database {
     public func withTransaction<Result>(_ body: (inout Cursor<ReadWrite>) throws -> Result) throws -> Result {
         let path: InlineArray<1, PathPart> = [.ctx]
         var result: Result?
-        _ = try rootCursor.writePath(path.span) { cursor in result = try body(&cursor) }
+        // The cursor the transaction is begun from is made without a read
+        // of the root, which ``rootCursor`` makes: a write that starts at
+        // the root reads the root itself and never looks at the slot its
+        // cursor holds. So a storage that has stopped reading is asked
+        // once, by the transaction, and that read's error is the one
+        // thrown.
+        let root = Cursor<ReadWrite>(
+            slotPointer: SlotPointer(position: RootHeader.position, slot: Slot()), database: self)
+        _ = try root.writePath(path.span) { cursor in result = try body(&cursor) }
         // A write path that ends in `.ctx` runs the body or throws.
         guard let result else { preconditionFailure("the transaction's body was not run") }
         return result

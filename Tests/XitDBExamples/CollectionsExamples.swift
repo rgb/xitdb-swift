@@ -152,7 +152,7 @@ import XitDBHashing
             let a = try LinkedArrayList<ReadWrite>(map.putCursor(forHash: first))
             try a.append(contentsOf: try LinkedArrayList<ReadOnly>(map.cursor(forHash: second)!))
         }
-        #expect(storage.reads - reads == 31)
+        #expect(storage.reads - reads == 29)
         #expect(try database.committedSize - size == 494)  // 220, and one branch of 274
 
         reads = storage.reads
@@ -161,7 +161,7 @@ import XitDBHashing
             let map = try HashMap<ReadWrite>(cursor)
             try LinkedArrayList<ReadWrite>(map.putCursor(forHash: first)).formSlice(offset: 2048, count: 1024)
         }
-        #expect(storage.reads - reads == 108)
+        #expect(storage.reads - reads == 106)
         #expect(try database.committedSize - size == 8584)
     }
 
