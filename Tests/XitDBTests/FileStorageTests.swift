@@ -461,7 +461,7 @@ final class SyncRecorder {
     @Test func noneNeverSyncs() throws {
         let directory = try TemporaryDirectory()
         let recorder = SyncRecorder()
-        let storage = try storage(directory, .none, recorder)
+        let storage = try storage(directory, .unsynced, recorder)
         try storage.sync(.beforeRootHeader)
         try storage.sync(.afterRootHeader)
         #expect(recorder.calls == [])
@@ -576,7 +576,7 @@ final class SyncRecorder {
 
         // it flushes even when the durability level makes no sync call
         let quiet = try TemporaryDirectory()
-        let none = BufferedFileStorage(try storage(quiet, .none, recorder))
+        let none = BufferedFileStorage(try storage(quiet, .unsynced, recorder))
         try writeBytes(none, [4, 5], at: 0)
         try none.sync(.afterRootHeader)
         #expect(recorder.take() == [])
@@ -594,7 +594,7 @@ final class SyncRecorder {
         #expect(Platform.syncFile(storage.descriptor.rawValue, call) == 0)
     }
 
-    @Test(arguments: [Durability.none, .ordered, .full])
+    @Test(arguments: [Durability.unsynced, .ordered, .full])
     func everyLevelSyncsARealFile(durability: Durability) throws {
         let directory = try TemporaryDirectory()
         let storage = try FileStorage(path: directory.path(), access: .create, durability: durability)
@@ -605,8 +605,8 @@ final class SyncRecorder {
     }
 
     @Test func theOrderOfCallsForEachLevelAndPoint() {
-        #expect(array(FileStorage.syncOrder(.none, .beforeRootHeader)) == [nil, nil, nil])
-        #expect(array(FileStorage.syncOrder(.none, .afterRootHeader)) == [nil, nil, nil])
+        #expect(array(FileStorage.syncOrder(.unsynced, .beforeRootHeader)) == [nil, nil, nil])
+        #expect(array(FileStorage.syncOrder(.unsynced, .afterRootHeader)) == [nil, nil, nil])
         #expect(array(FileStorage.syncOrder(.ordered, .beforeRootHeader)) == [.barrier, .full, .plain])
         #expect(array(FileStorage.syncOrder(.full, .beforeRootHeader)) == [.barrier, .full, .plain])
         #expect(array(FileStorage.syncOrder(.full, .afterRootHeader)) == [.full, .barrier, .plain])

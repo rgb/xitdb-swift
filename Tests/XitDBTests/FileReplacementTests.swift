@@ -57,8 +57,8 @@ import Testing
     /// A writer of `kind` on the file at `path`, which is there, with these
     /// calls and this durability.
     private static func writer(
-        _ kind: Kind, at path: String, calls: FileCalls = FileCalls(), durability: Durability = .none,
-        lock: FileLock? = .exclusive
+        _ kind: Kind, at path: String, calls: FileCalls = FileCalls(), durability: Durability = .unsynced,
+        lock: FileLock = .exclusive
     ) throws -> Writer {
         var file = try FileStorage(
             path: path, access: .readWrite, durability: durability, lock: lock,
@@ -387,7 +387,7 @@ import Testing
     func aWriterWithoutTheLockRemovesALeftoverAtItsNextReplacement(kind: Kind) throws {
         let directory = try Self.folder()
         #expect(FileManager.default.createFile(atPath: Self.incoming(directory), contents: Data([1, 2, 3])))
-        let writer = try Self.writer(kind, at: directory.path(), lock: nil)
+        let writer = try Self.writer(kind, at: directory.path(), lock: .unlocked)
         #expect(try [UInt8](Data(contentsOf: URL(fileURLWithPath: Self.incoming(directory)))) == [1, 2, 3])
 
         try writer.beginReplacement()
@@ -412,8 +412,8 @@ import Testing
     @Test(arguments: [Kind.file, .bufferedFile])
     func twoWritersWithoutALockLoseOneOfTheirReplacements(kind: Kind) throws {
         let directory = try Self.folder()
-        let first = try Self.writer(kind, at: directory.path(), lock: nil)
-        let second = try Self.writer(kind, at: directory.path(), lock: nil)
+        let first = try Self.writer(kind, at: directory.path(), lock: .unlocked)
+        let second = try Self.writer(kind, at: directory.path(), lock: .unlocked)
         let seconds = Array("the second writer's bytes".utf8)
 
         try first.beginReplacement()

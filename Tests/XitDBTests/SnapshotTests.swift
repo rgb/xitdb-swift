@@ -362,7 +362,7 @@ final class WrappedStorage: WritableStorage {
         let otherPath = (directory as NSString).appendingPathComponent("other.db")
         do {
             let other = try Database(
-                creating: try FileStorage(path: otherPath, access: .create, durability: .none), hashSize: 20)
+                creating: try FileStorage(path: otherPath, access: .create, durability: .unsynced), hashSize: 20)
             try HashMap<ReadWrite>(other.rootCursor).put(.uint(2), forHash: sha1("a").bytes)
         }
         #expect(rename(otherPath, path) == 0)

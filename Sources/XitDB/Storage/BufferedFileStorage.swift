@@ -89,7 +89,8 @@ public final class BufferedFileStorage: WritableStorage {
     ///   - access: Whether the file must exist, and whether to create or
     ///     empty it.
     ///   - durability: How far to go to put a commit on the disk.
-    ///   - lock: An advisory lock to take on the file, or `nil` for none.
+    ///   - lock: The advisory lock to take on the file, or
+    ///     ``FileLock/unlocked`` for none.
     ///   - reading: How the file is read, by file calls or through a
     ///     memory map, as
     ///     ``FileStorage/init(path:access:durability:lock:reading:)``
@@ -118,7 +119,7 @@ public final class BufferedFileStorage: WritableStorage {
         path: String,
         access: FileAccess,
         durability: Durability = .full,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls,
         bufferLimit: UInt64 = BufferedFileStorage.defaultBufferLimit
     ) throws(XitDBError) {

@@ -133,7 +133,7 @@ let (options, file) = parse(Array(CommandLine.arguments.dropFirst()))
 // the package's door.
 let storage: FileStorage
 do {
-    storage = try FileStorage(openedToBeReadAt: file, durability: .none)
+    storage = try FileStorage(openedToBeReadAt: file, durability: .unsynced)
 } catch {
     fail("cannot open \(file): \(error.description)")
 }

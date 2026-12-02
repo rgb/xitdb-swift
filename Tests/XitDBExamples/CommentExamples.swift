@@ -212,10 +212,14 @@ private enum ByteSum: KeyHashing {
         defer { scratch.remove() }
 
         // The lock follows the way of reading, which the program was told.
-        let lock: FileLock? = reading.isThroughAMap ? .exclusive : nil
         let storage = try BufferedFileStorage(
-            path: scratch.path("main.db"), access: .create, lock: lock, reading: reading)
+            path: scratch.path("main.db"), access: .create,
+            lock: reading.isThroughAMap ? .exclusive : .unlocked, reading: reading)
         #expect(storage.requestedReading == reading)
-        #expect((lock == nil) == (reading == .fileCalls))
+        // The exclusive lock is held exactly where the reading is through a map.
+        let second = Result { () throws(XitDBError) in
+            try FileStorage(path: scratch.path("main.db"), access: .readWrite, lock: .exclusive).requestedReading
+        }
+        #expect(second == (reading.isThroughAMap ? .failure(.lockHeld) : .success(.fileCalls)))
     }
 }

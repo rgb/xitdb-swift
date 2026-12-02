@@ -104,7 +104,7 @@ private func keyHash(_ index: Int, into hash: inout [UInt8]) {
 /// one that was finished.
 private func writeDatabase(_ path: String, _ fill: (Cursor<ReadWrite>) throws -> Void) throws -> UInt64 {
     let partial = path + ".partial"
-    let storage = try BufferedFileStorage(path: partial, access: .truncate, durability: .none)
+    let storage = try BufferedFileStorage(path: partial, access: .truncate, durability: .unsynced)
     let database = try Database(creating: storage, hashSize: 20)
     let history = try ArrayList<ReadWrite>(database.rootCursor)
     try history.append(.slot(nil)) { cursor in try fill(cursor) }
@@ -429,7 +429,7 @@ private func run(_ task: ColdTask) throws -> ColdRun {
             if now >= task.seconds { break }
         }
     case .compaction:
-        let target = try BufferedFileStorage(path: task.target, access: .truncate, durability: .none)
+        let target = try BufferedFileStorage(path: task.target, access: .truncate, durability: .unsynced)
         var offsets = MemoryOffsetMap()
         _ = try database.compact(into: target, fileID: 0x0011_2233_4455_6677, offsetMap: &offsets)
         try target.flush()

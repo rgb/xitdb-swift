@@ -30,16 +30,17 @@ import Testing
             storage = MemoryStorage(maxSize: 1 << 20)
         case .file:
             directory = try TemporaryDirectory()
-            storage = try FileStorage(path: try #require(directory).path(), access: .create, durability: .none)
+            storage = try FileStorage(path: try #require(directory).path(), access: .create, durability: .unsynced)
         case .bufferedFile:
             directory = try TemporaryDirectory()
-            storage = try BufferedFileStorage(path: try #require(directory).path(), access: .create, durability: .none)
+            storage = try BufferedFileStorage(
+                path: try #require(directory).path(), access: .create, durability: .unsynced)
         case .bufferedFileSmallWindow:
             directory = try TemporaryDirectory()
             storage = try BufferedFileStorage(
                 path: try #require(directory).path(),
                 access: .create,
-                durability: .none,
+                durability: .unsynced,
                 bufferLimit: 200
             )
         case .mappedFile:
@@ -47,7 +48,7 @@ import Testing
             let path = try #require(directory).path()
             storage = try readThroughTheMap(
                 try FileStorage(
-                    path: path, access: .create, durability: .none, lock: .exclusive, reading: .memoryMap,
+                    path: path, access: .create, durability: .unsynced, lock: .exclusive, reading: .memoryMap,
                     segmentSize: Platform.pageSize), at: path)
         case .mappedBufferedFile:
             directory = try TemporaryDirectory()
@@ -55,7 +56,7 @@ import Testing
             storage = BufferedFileStorage(
                 try readThroughTheMap(
                     try FileStorage(
-                        path: path, access: .create, durability: .none, lock: .exclusive, reading: .memoryMap,
+                        path: path, access: .create, durability: .unsynced, lock: .exclusive, reading: .memoryMap,
                         segmentSize: Platform.pageSize), at: path))
         }
         try writeBytes(storage, [1, 2, 3, 4], at: 0)

@@ -34,7 +34,7 @@ import XitDBHashing
 
         /// The database in the file at a path, opened by the path.
         func byPath(
-            _ path: String, lock: FileLock? = nil, reading: FileReading = .fileCalls
+            _ path: String, lock: FileLock = .unlocked, reading: FileReading = .fileCalls
         ) throws(XitDBError) -> ReadOnlyDatabase {
             switch self {
             case .none: try ReadOnlyDatabase(path: path, lock: lock, reading: reading)
@@ -45,7 +45,7 @@ import XitDBHashing
 
         /// The same database by the two lines the path's form stands for.
         func byStorage(
-            _ path: String, lock: FileLock? = nil, reading: FileReading = .fileCalls
+            _ path: String, lock: FileLock = .unlocked, reading: FileReading = .fileCalls
         ) throws(XitDBError) -> ReadOnlyDatabase {
             let storage = try ReadOnlyFileStorage(path: path, lock: lock, reading: reading)
             switch self {
@@ -78,7 +78,7 @@ import XitDBHashing
     /// A database of three commits in a new file at a path, its writer gone.
     private static func write(at path: String) throws {
         let writer = try Database(
-            creating: BufferedFileStorage(path: path, access: .create, durability: .none), hashing: SHA256.self)
+            creating: BufferedFileStorage(path: path, access: .create, durability: .unsynced), hashing: SHA256.self)
         for round in 1...3 { try commit(round, through: writer) }
     }
 
@@ -165,7 +165,7 @@ import XitDBHashing
     func leftOutTheLockIsNoneAndTheReadingIsByFileCalls(form: HashForm) throws {
         let directory = try TemporaryDirectory()
         let path = directory.path()
-        let writerStorage = try FileStorage(path: path, access: .create, durability: .none, lock: .exclusive)
+        let writerStorage = try FileStorage(path: path, access: .create, durability: .unsynced, lock: .exclusive)
         let writer = try Database(creating: writerStorage, hashing: SHA256.self)
         try Self.commit(1, through: writer)
 
@@ -252,7 +252,7 @@ import XitDBHashing
         // Nothing made from it is left but a snapshot: the lock is let go.
         do {
             let writer = try Database(
-                opening: try FileStorage(path: path, access: .readWrite, durability: .none, lock: .exclusive),
+                opening: try FileStorage(path: path, access: .readWrite, durability: .unsynced, lock: .exclusive),
                 hashing: SHA256.self)
             try Self.commit(4, through: writer)
         }
@@ -280,7 +280,7 @@ import XitDBHashing
         let other = directory.path("sha1.db")
         do {
             let writer = try Database(
-                creating: FileStorage(path: other, access: .create, durability: .none), hashing: Insecure.SHA1.self)
+                creating: FileStorage(path: other, access: .create, durability: .unsynced), hashing: Insecure.SHA1.self)
             try writer.withTransaction { root in try HashMap(root).put(UInt64(1), forKey: "n") }
         }
         let mismatch = Self.refusal { () throws(XitDBError) in
@@ -301,7 +301,7 @@ import XitDBHashing
         let whole = try directory.contents("whole.db")
         do {
             let writer = try Database(
-                creating: FileStorage(path: directory.path("sha1.db"), access: .create, durability: .none),
+                creating: FileStorage(path: directory.path("sha1.db"), access: .create, durability: .unsynced),
                 hashing: Insecure.SHA1.self)
             try writer.withTransaction { root in try HashMap(root).put(UInt64(1), forKey: "n") }
         }
@@ -360,19 +360,20 @@ import XitDBHashing
 
         /// The writer's storage on the file, which is made if it is not
         /// there, with what it says of how it reads.
-        func open(lock: FileLock?) throws(XitDBError) -> (
+        func open(lock: FileLock) throws(XitDBError) -> (
             storage: any WritableStorage, asked: FileReading, mapped: Bool
         ) {
             if buffered {
                 let storage = try BufferedFileStorage(
-                    path: path, access: .create, durability: .none, lock: lock, reading: reading)
+                    path: path, access: .create, durability: .unsynced, lock: lock, reading: reading)
                 return (storage, storage.requestedReading, storage.isMemoryMapped)
             }
-            let storage = try FileStorage(path: path, access: .create, durability: .none, lock: lock, reading: reading)
+            let storage = try FileStorage(
+                path: path, access: .create, durability: .unsynced, lock: lock, reading: reading)
             return (storage, storage.requestedReading, storage.isMemoryMapped)
         }
         /// The error of an opening, or `nil` where it opens.
-        func refusal(lock: FileLock?) -> XitDBError? {
+        func refusal(lock: FileLock) -> XitDBError? {
             do {
                 _ = try open(lock: lock)
                 return nil
@@ -385,13 +386,13 @@ import XitDBHashing
         // the shared one, is refused exactly where a map was asked for,
         // and the refusal comes before the file is made.
         let expected: XitDBError? = reading.isThroughAMap ? .memoryMapNeedsLock : nil
-        #expect(refusal(lock: nil) == expected)
+        #expect(refusal(lock: .unlocked) == expected)
         #expect(FileManager.default.fileExists(atPath: path) == !reading.isThroughAMap)
         #expect(refusal(lock: .shared) == expected)
         #expect(FileManager.default.fileExists(atPath: path) == !reading.isThroughAMap)
 
         // The rule as a client writes it.
-        let lock: FileLock? = reading.isThroughAMap ? .exclusive : nil
+        let lock: FileLock = reading.isThroughAMap ? .exclusive : .unlocked
         let writer = try open(lock: lock)
         #expect(writer.asked == reading)
         guard writer.mapped == reading.isThroughAMap else { throw NotReadThroughTheMap(path: path) }

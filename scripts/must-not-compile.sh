@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # What must not compile. A test target cannot hold code the compiler has to
-# refuse, so this type-checks six files against the library the debug build
+# refuse, so this type-checks seven files against the library the debug build
 # made:
 #
 #   scripts/must-not-compile/Accepted.swift   must type-check
@@ -37,6 +37,10 @@
 #                                             through, which is the library's
 #                                             own type: imported as its tests
 #                                             import it
+#   scripts/must-not-compile/RefusedChoices.swift
+#                                             the same, for a lock that may be
+#                                             missing given to a storage, and
+#                                             for a case named `none`
 #
 # The message is the one the library gives its unavailable `Int: StorableValue`,
 # read from the source, so that the check follows the text if it is reworded;
@@ -218,3 +222,15 @@ refused_with_words scripts/must-not-compile/RefusedReadOnly.swift \
 # the library as its tests do, which the debug build allows.
 refused_with_words scripts/must-not-compile/RefusedInPlace.swift \
     "changes of a file's view in place refused, each with the compiler's words for it"
+
+# No lock is a case, and a storage's `lock:` takes no optional: `nil`, and a word
+# read from text that may name no lock, are refused where they are given to a
+# storage or to a reader opened by its path. No case of the four choices is named
+# `none`, which beside an optional is the optional's own, and a `switch` over a
+# lock has three cases. What a program writes instead is in the accepted file,
+# which compiled above.
+grep -q 'lock: reading.isThroughAMap ? .exclusive : .unlocked' "$accepted" \
+    || fail "$accepted opens no storage with a lock that follows its way of reading"
+grep -q 'durability: .unsynced' "$accepted" || fail "$accepted opens no storage that never syncs"
+refused_with_words scripts/must-not-compile/RefusedChoices.swift \
+    "locks that may be missing and cases named none refused, each with the compiler's words for it, and the cases that say them accepted"

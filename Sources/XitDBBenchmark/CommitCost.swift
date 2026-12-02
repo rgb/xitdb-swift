@@ -31,7 +31,7 @@ import XitDBHashing
 /// The levels in the order of the documentation's table, each with its
 /// name in a line and how many commits are timed at it.
 private let measuredLevels: [(name: String, level: Durability, commits: Int)] = [
-    ("full", .full, 300), ("ordered", .ordered, 1_000), ("none", .none, 20_000),
+    ("full", .full, 300), ("ordered", .ordered, 1_000), ("none", .unsynced, 20_000),
 ]
 
 /// The commits of a round that are made before the clock is looked at.

@@ -573,7 +573,7 @@ private func unfinishedCreation(of database: [UInt8]) -> [UInt8] {
     /// whether the database opens.
     @Test func onlyTheHeaderIsRead() throws {
         let directory = try TemporaryDirectory()
-        let writable = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let writable = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
         let database = try Database(creating: writable, hashing: SHA256.self, hashID: "sha2", fileID: 9)
         let readOnly = try ReadOnlyFileStorage(path: directory.path())
         #expect(try DatabaseHeader(reading: readOnly) == database.header)

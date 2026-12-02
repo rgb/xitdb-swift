@@ -84,7 +84,7 @@ import XitDB
             }
         }
 
-        let file = try FileStorage(path: scratch.path("sent.bin"), access: .truncate, durability: .none)
+        let file = try FileStorage(path: scratch.path("sent.bin"), access: .truncate, durability: .unsynced)
         var sink = StorageSink(storage: file)
         try source.readCommitted(from: 0, to: try source.committedSize, into: &sink)
         #expect(try file.length == sourceStorage.length)
@@ -387,7 +387,7 @@ import XitDB
         defer { scratch.remove() }
         let (sourceStorage, source, _) = try newSource()
 
-        let storage = try BufferedFileStorage(path: scratch.path("replica.db"), access: .create, durability: .none)
+        let storage = try BufferedFileStorage(path: scratch.path("replica.db"), access: .create, durability: .unsynced)
         let replica = try Database(creating: storage, hashSize: 32)
         try replica.applyReplicated(
             at: try source.replicationStart(for: try replica.replicaState),

@@ -235,7 +235,7 @@ import Testing
         let mapped = kind == .mappedFile || kind == .mappedBufferedFile
         func writer(_ access: FileAccess) throws -> any WritableStorage {
             let file = try FileStorage(
-                path: path, access: access, durability: .none, lock: .exclusive,
+                path: path, access: access, durability: .unsynced, lock: .exclusive,
                 reading: mapped ? .memoryMap : .fileCalls,
                 segmentSize: Platform.pageSize)
             return kind == .bufferedFile || kind == .mappedBufferedFile ? BufferedFileStorage(file) : file
@@ -248,13 +248,13 @@ import Testing
             snapshot = try database.snapshot()
             // While the storage lives the lock is held.
             #expect(throws: XitDBError.lockHeld) {
-                try FileStorage(path: path, access: .readWrite, durability: .none, lock: .exclusive)
+                try FileStorage(path: path, access: .readWrite, durability: .unsynced, lock: .exclusive)
             }
         }
         // The storage is gone, and its lock with it: the lock is not
         // refused, though the snapshot holds the descriptor, and reads.
         #expect(throws: Never.self) {
-            _ = try FileStorage(path: path, access: .readWrite, durability: .none, lock: .exclusive)
+            _ = try FileStorage(path: path, access: .readWrite, durability: .unsynced, lock: .exclusive)
         }
         let next = try Database(opening: try writer(.readWrite), hashSize: 20)
         let kept = try #require(snapshot)

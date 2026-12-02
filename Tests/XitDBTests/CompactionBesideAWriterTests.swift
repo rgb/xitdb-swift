@@ -40,12 +40,12 @@ import XitDBHashing
             switch self {
             case .file, .mappedFile:
                 let storage = try FileStorage(
-                    path: path, access: .create, durability: .none, lock: .exclusive, reading: reading)
+                    path: path, access: .create, durability: .unsynced, lock: .exclusive, reading: reading)
                 guard storage.isMemoryMapped == isMapped else { throw NotReadThroughTheMap(path: path) }
                 return storage
             case .bufferedFile, .mappedBufferedFile:
                 let storage = try BufferedFileStorage(
-                    path: path, access: .create, durability: .none, lock: .exclusive, reading: reading)
+                    path: path, access: .create, durability: .unsynced, lock: .exclusive, reading: reading)
                 guard storage.isMemoryMapped == isMapped else { throw NotReadThroughTheMap(path: path) }
                 return storage
             }
@@ -139,7 +139,8 @@ import XitDBHashing
             // none of the writer's commits since.
             var offsets = MemoryOffsetMap()
             let compacted = try SnapshotDatabase(snapshot).compact(
-                into: try BufferedFileStorage(path: directory.path("compacted.db"), access: .create, durability: .none),
+                into: try BufferedFileStorage(
+                    path: directory.path("compacted.db"), access: .create, durability: .unsynced),
                 fileID: 9, offsetMap: &offsets)
             #expect(try State(at: compacted.rootCursor.readOnly) == State(round: 3, moments: 1))
 

@@ -33,7 +33,7 @@ private struct RolledBack: Error {}
     ) throws -> (FileStorage, CallCounts) {
         let file = try readThroughTheMap(
             try FileStorage(
-                path: directory.path(), access: .create, durability: .none, lock: .exclusive, reading: reading,
+                path: directory.path(), access: .create, durability: .unsynced, lock: .exclusive, reading: reading,
                 segmentSize: page), at: directory.path())
         let counts = CallCounts()
         file.calls.read = {
@@ -273,7 +273,7 @@ private struct RolledBack: Error {}
         let page = Self.page
         let bytes = Self.pattern(2 * page + 33)
         do {
-            let first = try FileStorage(path: directory.path(), access: .create, durability: .none)
+            let first = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
             try writeBytes(first, bytes, at: 0)
         }
         let counts = CallCounts()
@@ -286,7 +286,8 @@ private struct RolledBack: Error {}
         }
         let file = try readThroughTheMap(
             try FileStorage(
-                path: directory.path(), access: .readWrite, durability: .none, lock: .exclusive, reading: .memoryMap,
+                path: directory.path(), access: .readWrite, durability: .unsynced, lock: .exclusive,
+                reading: .memoryMap,
                 segmentSize: page, calls: calls), at: directory.path())
         #expect(try Self.afterTheHeaders(file, bytes.count) == Array(bytes[Self.headers...]))
         #expect(try readBytes(file, at: UInt64(page + 1), count: page) == Array(bytes[(page + 1)..<(2 * page + 1)]))
@@ -324,7 +325,7 @@ private struct RolledBack: Error {}
         let directory = try TemporaryDirectory()
         let page = Self.page
         // a database of several pages, by a writer without the map
-        let writerStorage = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let writerStorage = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
         let writer = try Database(creating: writerStorage, hashSize: 20)
         try writer.withTransaction { root in
             try HashMap<ReadWrite>(root).put(.bytes(Self.pattern(3 * page)), forHash: hashInt("first"))
@@ -349,7 +350,7 @@ private struct RolledBack: Error {}
         }
         let file = try readThroughTheMap(
             try FileStorage(
-                openedToBeReadAt: directory.path(), durability: .none, lock: .shared, reading: .memoryMap,
+                openedToBeReadAt: directory.path(), durability: .unsynced, lock: .shared, reading: .memoryMap,
                 segmentSize: page, calls: calls), at: directory.path())
         var onDisk = try directory.contents()
         let end = Int(committed)
@@ -401,7 +402,7 @@ private struct RolledBack: Error {}
     func aRefusedCutLeavesAReadersLimit(reading: FileReading) throws {
         let directory = try TemporaryDirectory()
         let page = Self.page
-        let writerStorage = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let writerStorage = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
         let writer = try Database(creating: writerStorage, hashSize: 20)
         try writer.withTransaction { root in
             try HashMap<ReadWrite>(root).put(.bytes(Self.pattern(3 * page)), forHash: hashInt("first"))
@@ -420,7 +421,7 @@ private struct RolledBack: Error {}
         }
         let file = try readThroughTheMap(
             try FileStorage(
-                openedToBeReadAt: directory.path(), durability: .none, lock: .shared, reading: reading,
+                openedToBeReadAt: directory.path(), durability: .unsynced, lock: .shared, reading: reading,
                 segmentSize: page, calls: calls), at: directory.path())
         let reader = try Database(opening: file, hashSize: 20)
         #expect(try reader.committedSize == committed)
@@ -821,12 +822,12 @@ private struct RolledBack: Error {}
         let walk: String
         do {
             let first = try Self.filled(
-                in: try FileStorage(path: directory.path(), access: .create, durability: .none))
+                in: try FileStorage(path: directory.path(), access: .create, durability: .unsynced))
             walk = try StructureWalk.describe(first.rootCursor.readOnly)
         }
         let file = try readThroughTheMap(
             try FileStorage(
-                path: directory.path(), access: .readWrite, durability: .none, lock: .exclusive,
+                path: directory.path(), access: .readWrite, durability: .unsynced, lock: .exclusive,
                 reading: .memoryMap, segmentSize: Self.page), at: directory.path())
         let watched = Self.watch(file)
         let storage: any WritableStorage = buffered ? BufferedFileStorage(file) : file
@@ -1002,7 +1003,7 @@ private struct RolledBack: Error {}
     func aCompactionMakesNoSecondViewWhereTheSystemReadsAheadOrThereIsNoMap(reading: FileReading) throws {
         let directory = try TemporaryDirectory()
         let file = try FileStorage(
-            path: directory.path(), access: .create, durability: .none, lock: .exclusive, reading: reading,
+            path: directory.path(), access: .create, durability: .unsynced, lock: .exclusive, reading: reading,
             segmentSize: Self.page)
         #expect(file.isMemoryMapped == (reading == .memoryMapReadAhead))
         let database = try Self.filled(in: file)
@@ -1039,7 +1040,7 @@ private struct RolledBack: Error {}
             return Platform.mapFile(descriptor, offset: offset, length: length)
         }
         let file = try FileStorage(
-            path: directory.path(), access: .create, durability: .none, lock: .exclusive, reading: .memoryMap,
+            path: directory.path(), access: .create, durability: .unsynced, lock: .exclusive, reading: .memoryMap,
             segmentSize: Self.page, calls: calls)
         #expect(!file.isMemoryMapped)
         let bytes = Self.pattern(2 * Self.page)
@@ -1051,7 +1052,7 @@ private struct RolledBack: Error {}
         // A snapshot of a database in it has no map either.
         let other = try TemporaryDirectory()
         let storage = try FileStorage(
-            path: other.path(), access: .create, durability: .none, lock: .exclusive, reading: .memoryMap,
+            path: other.path(), access: .create, durability: .unsynced, lock: .exclusive, reading: .memoryMap,
             segmentSize: Self.page, calls: calls)
         let database = try Database(creating: storage, hashSize: 20)
         try database.withTransaction { root in
@@ -1091,7 +1092,7 @@ private struct RolledBack: Error {}
     /// never as an address.
     @Test func aMappingTheSystemRefusesIsAnError() throws {
         let directory = try TemporaryDirectory()
-        let file = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let file = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
         try writeBytes(file, [1, 2, 3], at: 0)
         let tooLarge = Platform.mapFile(file.descriptor.rawValue, offset: 0, length: 1 << 52)
         #expect(tooLarge.error != 0)

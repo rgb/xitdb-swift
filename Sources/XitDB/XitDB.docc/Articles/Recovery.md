@@ -98,7 +98,7 @@ commit that reached the disk, or an earlier one. A later transaction's trailer c
 opening reads as of the root header, and recovering keeps to it. What can still happen is a root header whose own write was
 torn, which opening refuses and recovering repairs, keeping the commit whose trailer made it.
 
-Without that order, the root header can reach the disk ahead of the commit it names. That is ``Durability/none``, and a volume
+Without that order, the root header can reach the disk ahead of the commit it names. That is ``Durability/unsynced``, and a volume
 on which the storage has to settle for plain `fsync` on macOS. If the trailer it names did not arrive, opening refuses the file,
 and recovering takes it back to the last commit whose trailer did. The original does not open such a file at all. If the trailer
 arrived and some of the data before it did not, opening accepts the file, and the missing bytes read as whatever is there.

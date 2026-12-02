@@ -363,7 +363,7 @@ import Testing
     /// plain or under a buffer.
     private static func opened(_ bytes: [UInt8], buffered: Bool) throws -> (TemporaryDirectory, any WritableStorage) {
         let directory = try TemporaryDirectory()
-        try writeBytes(try FileStorage(path: directory.path(), access: .create, durability: .none), bytes, at: 0)
+        try writeBytes(try FileStorage(path: directory.path(), access: .create, durability: .unsynced), bytes, at: 0)
         let file = try FileStorage(openedToBeReadAt: directory.path())
         return (directory, buffered ? BufferedFileStorage(file) : file)
     }

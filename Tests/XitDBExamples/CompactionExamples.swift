@@ -290,7 +290,7 @@ import XitDBHashing
 
         // Nothing here needs to survive a crash, so nothing is synced.
         let scratchStorage = try FileStorage(
-            path: scratch.path("offsets.db"), access: .truncate, durability: .none)
+            path: scratch.path("offsets.db"), access: .truncate, durability: .unsynced)
         let offsetsDatabase = try Database(creating: scratchStorage, hashSize: 8)
         let target = try BufferedFileStorage(path: scratch.path("compact.db"), access: .truncate)
 
@@ -342,7 +342,7 @@ import XitDBHashing
         defer { scratch.remove() }
 
         var mainStorage: BufferedFileStorage? = try BufferedFileStorage(
-            path: scratch.path("main.db"), access: .create, durability: .none)
+            path: scratch.path("main.db"), access: .create, durability: .unsynced)
         var database: Database? = try Database(creating: mainStorage!, hashSize: 32)
         let history = try ArrayList<ReadWrite>(database!.rootCursor)
         try history.append(.slot(nil)) { cursor in

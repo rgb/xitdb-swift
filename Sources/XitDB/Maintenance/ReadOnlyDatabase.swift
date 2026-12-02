@@ -127,10 +127,11 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     ///
     /// - Parameters:
     ///   - path: The path of the file, which must exist.
-    ///   - lock: An advisory lock to take on the file, or `nil` for none,
-    ///     which is what a reader wants: see ``FileLock/shared`` for what a
-    ///     reader's lock does to the file's writer. One taken here is held
-    ///     for the database's life, as above.
+    ///   - lock: The advisory lock to take on the file, or
+    ///     ``FileLock/unlocked`` for none, which is what a reader wants: see
+    ///     ``FileLock/shared`` for what a reader's lock does to the file's
+    ///     writer. One taken here is held for the database's life, as
+    ///     above.
     ///   - reading: How the file is read, as
     ///     ``ReadOnlyFileStorage/init(path:lock:reading:)`` says, with what
     ///     a memory map asks of the file. A map that is asked for here and
@@ -145,7 +146,7 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     ///   ``init(opening:hashSize:)`` throws for the file that opened.
     public convenience init(
         path: String,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls,
         hashSize: Int? = nil
     ) throws(XitDBError) {
@@ -167,9 +168,9 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     ///
     /// - Parameters:
     ///   - path: The path of the file, which must exist.
-    ///   - lock: An advisory lock to take on the file, or `nil` for none,
-    ///     which is what a reader wants. One taken here is held for the
-    ///     database's life.
+    ///   - lock: The advisory lock to take on the file, or
+    ///     ``FileLock/unlocked`` for none, which is what a reader wants. One
+    ///     taken here is held for the database's life.
     ///   - reading: How the file is read. A map that is asked for here and
     ///     not had is not reported.
     ///   - hashing: The hash function of the database's keys. Its
@@ -179,7 +180,7 @@ public final class ReadOnlyDatabase: ReadableDatabase {
     ///   file that opened.
     public convenience init(
         path: String,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls,
         hashing: (some KeyHashing).Type
     ) throws(XitDBError) {

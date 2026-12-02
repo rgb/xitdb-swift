@@ -128,9 +128,9 @@ import XitDBHashing
         // A server's way of reading its file, from its configuration.
         guard let reading = FileReading(rawValue: word) else { throw UnknownWord(word: word) }
         // The lock follows the way of reading: a map asks for the exclusive one.
-        let lock: FileLock? = reading.isThroughAMap ? .exclusive : nil
         let storage = try BufferedFileStorage(
-            path: scratch.path("main.db"), access: .create, lock: lock, reading: reading)
+            path: scratch.path("main.db"), access: .create,
+            lock: reading.isThroughAMap ? .exclusive : .unlocked, reading: reading)
         return storage
     }
 
@@ -149,14 +149,16 @@ import XitDBHashing
         #expect(throws: UnknownWord(word: "MemoryMap")) { _ = try Self.storage(readingNamed: "MemoryMap", in: scratch) }
         #expect(!scratch.has("main.db"))
 
-        // The eleven words, as the page's table has them.
+        // The twelve words, as the page's table has them.
         #expect(FileAccess.allCases.map(\.rawValue) == ["readWrite", "create", "truncate"])
         #expect(Durability.allCases.map(\.rawValue) == ["none", "ordered", "full"])
-        #expect(FileLock.allCases.map(\.rawValue) == ["shared", "exclusive"])
+        #expect(FileLock.allCases.map(\.rawValue) == ["none", "shared", "exclusive"])
         #expect(FileReading.allCases.map(\.rawValue) == ["fileCalls", "memoryMap", "memoryMapReadAhead"])
-        // No lock has no word, and a level that may be missing is compared with its type written.
-        #expect(FileLock(rawValue: "none") == nil)
-        #expect(Durability(rawValue: "none") == Durability.none)
+        // The word `none` is the two cases the page names, and beside an
+        // optional `.none` asks whether a word names no case.
+        #expect(FileLock(rawValue: "none") == .unlocked)
+        #expect(Durability(rawValue: "none") == .unsynced)
+        #expect(FileLock(rawValue: "exclusiv") == .none)
     }
 
     @Test func aReaderThatKeepsItsStorage() throws {

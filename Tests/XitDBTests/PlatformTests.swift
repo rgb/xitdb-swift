@@ -188,7 +188,7 @@ private struct Call: Equatable {
     /// for the whole cap as a short read would move three bytes of fifty.
     @Test func theRealCallsMoveEverythingThroughASmallCap() throws {
         let directory = try TemporaryDirectory()
-        let storage = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let storage = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
         storage.calls.read = {
             (descriptor: Int32, buffer: inout MutableSpan<UInt8>, range: Range<Int>, offset: UInt64)
                 throws(XitDBError) -> Int in

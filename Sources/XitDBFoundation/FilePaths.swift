@@ -15,14 +15,14 @@
         ///   - path: The file's path.
         ///   - access: How to open the file.
         ///   - durability: How far a commit goes to reach the disk.
-        ///   - lock: The advisory lock to take, if any.
+        ///   - lock: The advisory lock to take, `unlocked` for none.
         ///   - reading: How the storage reads the file.
         /// - Throws: What the initialiser that takes a string throws.
         public convenience init(
             path: FilePath,
             access: FileAccess,
             durability: Durability = .full,
-            lock: FileLock? = nil,
+            lock: FileLock = .unlocked,
             reading: FileReading = .fileCalls
         ) throws(XitDBError) {
             try self.init(path: path.string, access: access, durability: durability, lock: lock, reading: reading)
@@ -38,7 +38,7 @@
         ///   - path: The file's path.
         ///   - access: How to open the file.
         ///   - durability: How far a commit goes to reach the disk.
-        ///   - lock: The advisory lock to take, if any.
+        ///   - lock: The advisory lock to take, `unlocked` for none.
         ///   - reading: How the storage reads the file.
         ///   - bufferLimit: The most bytes to hold before flushing.
         /// - Throws: What the initialiser that takes a string throws.
@@ -46,7 +46,7 @@
             path: FilePath,
             access: FileAccess,
             durability: Durability = .full,
-            lock: FileLock? = nil,
+            lock: FileLock = .unlocked,
             reading: FileReading = .fileCalls,
             bufferLimit: UInt64 = BufferedFileStorage.defaultBufferLimit
         ) throws(XitDBError) {
@@ -63,12 +63,12 @@
         ///
         /// - Parameters:
         ///   - path: The file's path.
-        ///   - lock: The advisory lock to take, if any.
+        ///   - lock: The advisory lock to take, `unlocked` for none.
         ///   - reading: How the storage reads the file.
         /// - Throws: What the initialiser that takes a string throws.
         public convenience init(
             path: FilePath,
-            lock: FileLock? = nil,
+            lock: FileLock = .unlocked,
             reading: FileReading = .fileCalls
         ) throws(XitDBError) {
             try self.init(path: path.string, lock: lock, reading: reading)
@@ -83,14 +83,14 @@
         ///
         /// - Parameters:
         ///   - path: The file's path.
-        ///   - lock: The advisory lock to take, if any.
+        ///   - lock: The advisory lock to take, `unlocked` for none.
         ///   - reading: How the file is read.
         ///   - hashSize: The size in bytes the database's hashes must
         ///     have, or `nil` to take whatever the database records.
         /// - Throws: What the initialiser that takes a string throws.
         public convenience init(
             path: FilePath,
-            lock: FileLock? = nil,
+            lock: FileLock = .unlocked,
             reading: FileReading = .fileCalls,
             hashSize: Int? = nil
         ) throws(XitDBError) {
@@ -104,13 +104,13 @@
         ///
         /// - Parameters:
         ///   - path: The file's path.
-        ///   - lock: The advisory lock to take, if any.
+        ///   - lock: The advisory lock to take, `unlocked` for none.
         ///   - reading: How the file is read.
         ///   - hashing: The hash function of the database's keys.
         /// - Throws: What the initialiser that takes a string throws.
         public convenience init(
             path: FilePath,
-            lock: FileLock? = nil,
+            lock: FileLock = .unlocked,
             reading: FileReading = .fileCalls,
             hashing: (some KeyHashing).Type
         ) throws(XitDBError) {

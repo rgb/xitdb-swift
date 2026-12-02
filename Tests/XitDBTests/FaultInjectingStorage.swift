@@ -129,7 +129,7 @@ final class FaultInjectingStorage: WritableStorage {
 
     @Test func aFailedSyncDoesNotReachTheStorageUnderneath() throws {
         let directory = try TemporaryDirectory()
-        let buffered = try BufferedFileStorage(path: directory.path(), access: .create, durability: .none)
+        let buffered = try BufferedFileStorage(path: directory.path(), access: .create, durability: .unsynced)
         let storage = FaultInjectingStorage(buffered, faults: [.failSync(2)])
         try writeBytes(storage, [1, 2, 3], at: 0)
 

@@ -52,26 +52,26 @@ public enum FileAccess: String, Sendable, CaseIterable, Codable {
 /// one `fsync` at each of the two points, promising what `fsync` promises
 /// on that system. On Linux `fsync` waits for the drive to flush, so both
 /// levels there give what ``full`` gives on Apple platforms, and cost as
-/// much. ``none`` makes no call anywhere.
+/// much. ``unsynced`` makes no call anywhere.
 ///
-/// The raw value of a case is its name, the word a configuration holds for
-/// it: `Durability(rawValue: "ordered")` is ``ordered``, and a word that
-/// names no case gives `nil`. The three words are kept: a case that is
-/// renamed keeps its word. `allCases` has the cases in the order declared,
-/// from the least kept to the most. The initialiser gives an optional, and
-/// `.none` beside an optional is the optional's own: write
-/// `Durability.none` in full where a level that may be missing is
-/// compared.
+/// The raw value of a case is the word a configuration holds for it:
+/// `Durability(rawValue: "ordered")` is ``ordered``, and a word that names
+/// no case gives `nil`. The three words are `none`, `ordered` and `full`,
+/// and they are kept: a case that is renamed keeps its word, as
+/// ``unsynced`` keeps `none`. No case is named `none`, which beside an
+/// optional is the optional's own: `Durability(rawValue: word) == .none`
+/// asks whether the word names no level. `allCases` has the cases in the
+/// order declared, from the least kept to the most.
 /// It is `Codable`, coded as that word and nothing more, so a settings type
 /// that holds one is `Codable` with nothing written; a word that names no
 /// case fails the decoding with `DecodingError.dataCorrupted`.
 public enum Durability: String, Sendable, CaseIterable, Codable {
-    /// Never sync.
+    /// Never sync. Its word is `none`.
     ///
     /// After a power loss or a system crash the file may hold anything,
     /// including a database that cannot be opened. A crash of the process
     /// alone loses nothing that was committed.
-    case none = "none"
+    case unsynced = "none"
 
     /// Keep writes in order, without waiting for the drive to flush.
     ///
@@ -88,27 +88,39 @@ public enum Durability: String, Sendable, CaseIterable, Codable {
     case full = "full"
 }
 
-/// An advisory lock that a file storage takes on its file when it opens it
-/// and holds until it goes away or is closed.
+/// The advisory lock that a file storage takes on its file when it opens
+/// it and holds until it goes away or is closed, or that it takes none.
 ///
 /// Locks are advisory: they keep out only other openers that ask for a lock
 /// too. The lock is never waited for. If another opener holds one that
 /// keeps this one out, opening the storage fails with
 /// ``XitDBError/lockHeld``.
 ///
-/// The raw value of a case is its name, the word a configuration holds for
-/// it: `FileLock(rawValue: "exclusive")` is ``exclusive``, and a word that
-/// names no case gives `nil`. The two words are kept: a case that is
-/// renamed keeps its word. No lock is not a case: a storage is opened with
-/// `nil` for it, which has no word, so a program that reads its lock from
-/// text gives "no lock" a word of its own and looks for that word first.
-/// `allCases` has the two locks, in the order declared, and not the lack
-/// of one.
+/// The raw value of a case is the word a configuration holds for it:
+/// `FileLock(rawValue: "exclusive")` is ``exclusive``, and a word that
+/// names no case gives `nil`. The three words are `none`, `shared` and
+/// `exclusive`, as the original's language names a file's locks, and they
+/// are kept: a case that is renamed keeps its word, as ``unlocked`` keeps
+/// `none`. No case is named `none`, which beside an optional is the
+/// optional's own: `FileLock(rawValue: word) == .none` asks whether the
+/// word names no case, and a word that names none is not "no lock". A
+/// storage's `lock:` takes a lock and no optional, so a word read from text
+/// is turned into a case, and a word that names none is handled, before
+/// the storage is opened. `allCases` has the three in the order declared,
+/// from the one that keeps nobody out to the one that keeps everybody out.
 /// It is `Codable`, coded as that word and nothing more, so a settings type
 /// that holds one is `Codable` with nothing written; a word that names no
 /// case fails the decoding with `DecodingError.dataCorrupted`.
-/// An optional lock is coded as an optional is: left out, or null.
 public enum FileLock: String, Sendable, CaseIterable, Codable {
+    /// No lock is taken: the default, and what a reader wants. Its word is
+    /// `none`.
+    ///
+    /// Holding a lock on a file in a shared container while an iOS app is
+    /// suspended gets the app terminated, which is why none is taken unless
+    /// one is asked for. A storage that writes and reads through a memory
+    /// map cannot be opened so: see ``XitDBError/memoryMapNeedsLock``.
+    case unlocked = "none"
+
     /// Any number of openers may hold a shared lock at once, as long as none
     /// holds an exclusive one. For readers.
     ///
@@ -185,9 +197,9 @@ public enum FileReading: String, Sendable, Hashable, CaseIterable, Codable {
     ///
     /// ```swift
     /// // The lock follows the way of reading, which the program was told.
-    /// let lock: FileLock? = reading.isThroughAMap ? .exclusive : nil
     /// let storage = try BufferedFileStorage(
-    ///     path: "main.db", access: .create, lock: lock, reading: reading)
+    ///     path: "main.db", access: .create,
+    ///     lock: reading.isThroughAMap ? .exclusive : .unlocked, reading: reading)
     /// ```
     ///
     /// It says what was asked for. Whether a storage's reads do go through
@@ -378,7 +390,7 @@ public final class FileStorage: WritableStorage {
     let realPath: String
 
     /// The lock the storage holds on its file, if it asked for one.
-    private let lock: FileLock?
+    private let lock: FileLock
 
     /// What a replacement that has begun keeps of the file it is to
     /// replace, until it ends one way or the other.
@@ -531,7 +543,7 @@ public final class FileStorage: WritableStorage {
         // the file open after it. During a replacement the storage holds
         // the old file's lock and the new file's, and lets both go. A
         // storage that was closed let its lock go then.
-        guard lock != nil, !isClosed else { return }
+        guard lock != .unlocked, !isClosed else { return }
         Platform.unlockFile(descriptor.rawValue)
         if let replacement { Platform.unlockFile(replacement.old.rawValue) }
     }
@@ -587,7 +599,7 @@ public final class FileStorage: WritableStorage {
         if !isClosed {
             // A full copy under way is given up first, as a failed one is.
             abandonReplacement()
-            if lock != nil { Platform.unlockFile(descriptor.rawValue) }
+            if lock != .unlocked { Platform.unlockFile(descriptor.rawValue) }
             // What a read goes by is put in place whole: no view, and a
             // limit of zero, so that no read goes through a map. The
             // segments are the snapshots' alone from here on, and so is
@@ -706,7 +718,7 @@ public final class FileStorage: WritableStorage {
             // The new file is locked before a byte is written to it, and
             // while the old one's lock is held: across the rename the path
             // never names a file without its writer's lock.
-            if let lock { try calls.lock(incoming.rawValue, lock) }
+            if lock != .unlocked { try calls.lock(incoming.rawValue, lock) }
             try calls.carryAttributes(descriptor.rawValue, incoming.rawValue)
             try calls.setLength(incoming.rawValue, 0)
         } catch {
@@ -761,7 +773,7 @@ public final class FileStorage: WritableStorage {
         try calls.rename(replacement.incomingPath, realPath)
         self.replacement = nil
         defer {
-            if lock != nil { Platform.unlockFile(replacement.old.rawValue) }
+            if lock != .unlocked { Platform.unlockFile(replacement.old.rawValue) }
         }
         let order = Self.syncOrder(durability, .afterRootHeader)
         for index in order.indices {
@@ -848,10 +860,10 @@ public final class FileStorage: WritableStorage {
     ///   - access: Whether the file must exist, and whether to create or
     ///     empty it.
     ///   - durability: How far to go to put a commit on the disk.
-    ///   - lock: An advisory lock to take on the file, or `nil` for none.
-    ///     Holding a lock on a file in a shared container while an iOS app is
-    ///     suspended gets the app terminated, which is why none is taken
-    ///     unless asked for.
+    ///   - lock: The advisory lock to take on the file, or
+    ///     ``FileLock/unlocked`` for none. Holding a lock on a file in a
+    ///     shared container while an iOS app is suspended gets the app
+    ///     terminated, which is why none is taken unless asked for.
     ///   - reading: How the file is read: by file calls, or through a
     ///     memory map, which makes a read a copy from memory where it is a
     ///     system call otherwise, in either of the two ways ``FileReading``
@@ -886,7 +898,7 @@ public final class FileStorage: WritableStorage {
         path: String,
         access: FileAccess,
         durability: Durability = .full,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls
     ) throws(XitDBError) {
         try self.init(
@@ -906,7 +918,7 @@ public final class FileStorage: WritableStorage {
         path: String,
         access: FileAccess,
         durability: Durability = .full,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading,
         segmentSize: Int,
         calls: FileCalls = FileCalls()
@@ -930,7 +942,7 @@ public final class FileStorage: WritableStorage {
     package convenience init(
         openedToBeReadAt path: String,
         durability: Durability = .full,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls,
         segmentSize: Int = FileStorage.defaultSegmentSize,
         calls: FileCalls = FileCalls()
@@ -945,7 +957,7 @@ public final class FileStorage: WritableStorage {
         path: String,
         opening: FileOpening,
         durability: Durability,
-        lock: FileLock?,
+        lock: FileLock,
         reading: FileReading,
         segmentSize: Int,
         calls: FileCalls
@@ -962,8 +974,7 @@ public final class FileStorage: WritableStorage {
             // that read through maps end each other's process. A storage
             // that only reads needs none: it reads through the map only
             // what its engine has verified to be committed.
-            let holdsTheWritersLock = if case .exclusive? = lock { true } else { false }
-            guard isReadOnly || holdsTheWritersLock else { throw .memoryMapNeedsLock }
+            guard isReadOnly || lock == .exclusive else { throw .memoryMapNeedsLock }
         }
         self.descriptor = try FileDescriptor(opening: path, opening)
         self.isReadOnly = isReadOnly
@@ -975,7 +986,7 @@ public final class FileStorage: WritableStorage {
         self.realPath = try Platform.realPath(path)
         // If either of these throws, the descriptor is closed as the storage
         // goes. The file is emptied only after the lock is held.
-        if let lock {
+        if lock != .unlocked {
             try Platform.lockFile(descriptor.rawValue, lock)
         }
         if empties {
@@ -987,7 +998,7 @@ public final class FileStorage: WritableStorage {
         // nobody is writing that file, and it is removed. An opener without
         // the lock leaves it alone. If it cannot be removed it stays, and
         // the next full copy says why.
-        if case .exclusive? = lock, !isReadOnly {
+        if lock == .exclusive, !isReadOnly {
             _ = try? calls.remove(realPath + Self.incomingSuffix)
         }
         if reading.isThroughAMap, calls.isLocal(descriptor.rawValue) {
@@ -1358,7 +1369,7 @@ public final class FileStorage: WritableStorage {
     /// already has, so there a weaker call loses nothing.
     static func syncOrder(_ durability: Durability, _ point: SyncPoint) -> InlineArray<3, SyncCall?> {
         switch (durability, point) {
-        case (.none, _): [nil, nil, nil]
+        case (.unsynced, _): [nil, nil, nil]
         case (.ordered, .beforeRootHeader), (.full, .beforeRootHeader): [.barrier, .full, .plain]
         case (.full, .afterRootHeader): [.full, .barrier, .plain]
         case (.ordered, .afterRootHeader): [.barrier, .plain, nil]

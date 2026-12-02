@@ -248,7 +248,7 @@ import XitDBHashing
         defer { scratch.remove() }
         let path = scratch.path("main.db")
 
-        var storage = try FileStorage(path: path, access: .create, durability: .none)
+        var storage = try FileStorage(path: path, access: .create, durability: .unsynced)
         var database = try Database(creating: storage, hashing: SHA256.self)
         try HashMap<ReadWrite>(database.rootCursor).put(UInt64(1), forKey: "kept")
         let committed = try database.committedSize
@@ -257,7 +257,7 @@ import XitDBHashing
         try storage.write([1, 2, 3, 4].span, at: committed)
         #expect(try storage.length == committed + 4)
 
-        storage = try FileStorage(path: path, access: .readWrite, durability: .none)
+        storage = try FileStorage(path: path, access: .readWrite, durability: .unsynced)
         database = try Database(opening: storage, hashing: SHA256.self)
         #expect(try database.committedSize == committed)
         let map = try HashMap<ReadWrite>(database.rootCursor)
@@ -270,7 +270,7 @@ import XitDBHashing
         let scratch = ScratchDirectory()
         defer { scratch.remove() }
 
-        let levels: [Durability] = [.none, .ordered, .full]
+        let levels: [Durability] = [.unsynced, .ordered, .full]
         for (number, level) in levels.enumerated() {
             let storage = try BufferedFileStorage(
                 path: scratch.path("level-\(number).db"), access: .create, durability: level)
@@ -280,7 +280,7 @@ import XitDBHashing
         }
 
         let storage = try BufferedFileStorage(
-            path: scratch.path("cache.db"), access: .create, durability: .none)
+            path: scratch.path("cache.db"), access: .create, durability: .unsynced)
         _ = try Database(creating: storage, hashing: SHA256.self)
     }
 }

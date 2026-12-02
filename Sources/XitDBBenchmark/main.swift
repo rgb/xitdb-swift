@@ -135,7 +135,7 @@ final class RunStorage {
             let path = FileManager.default.temporaryDirectory
                 .appendingPathComponent("xitdb-benchmark-\(UUID().uuidString).db").path
             self.path = path
-            let file = try FileStorage(path: path, access: .truncate, durability: .none)
+            let file = try FileStorage(path: path, access: .truncate, durability: .unsynced)
             self.file = file
             storage = kind == .file ? file : BufferedFileStorage(file)
         case .mappedBufferedFile, .mappedFile:
@@ -143,7 +143,7 @@ final class RunStorage {
                 .appendingPathComponent("xitdb-benchmark-\(UUID().uuidString).db").path
             self.path = path
             let file = try FileStorage(
-                path: path, access: .truncate, durability: .none, lock: .exclusive, reading: .memoryMap)
+                path: path, access: .truncate, durability: .unsynced, lock: .exclusive, reading: .memoryMap)
             // A line that says "mapped" must be one: on a volume the
             // library does not map the storage would read by file calls.
             guard file.isMemoryMapped else {

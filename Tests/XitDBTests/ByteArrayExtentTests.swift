@@ -72,7 +72,7 @@ import XitDBHashing
     /// trailer.
     private static func write(at path: String, texts: Int, values: Int) throws {
         let database = try Database(
-            creating: try BufferedFileStorage(path: path, access: .create, durability: .none), hashing: SHA256.self)
+            creating: try BufferedFileStorage(path: path, access: .create, durability: .unsynced), hashing: SHA256.self)
         let history = try ArrayList(database.rootCursor)
         try history.append(.slot(nil)) { cursor in
             let moment = try HashMap(cursor)
@@ -146,7 +146,8 @@ import XitDBHashing
             return try length(descriptor)
         }
         let file = try FileStorage(
-            path: directory.path(), access: .create, durability: .none, lock: kind.isMapped ? .exclusive : nil,
+            path: directory.path(), access: .create, durability: .unsynced,
+            lock: kind.isMapped ? .exclusive : .unlocked,
             reading: kind.isMapped ? .memoryMap : .fileCalls, segmentSize: Platform.pageSize, calls: calls)
         guard file.isMemoryMapped == kind.isMapped else { throw NotReadThroughTheMap(path: directory.path()) }
         let storage: any WritableStorage = kind.isBuffered ? BufferedFileStorage(file) : file

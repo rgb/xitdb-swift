@@ -153,7 +153,7 @@ final class ReadingWindow: ReadableStorage {
     func aReaderOnAStorageOfItsOwnSeesEachCommitOfAWriter(kind: ReaderKind) throws {
         let directory = try TemporaryDirectory()
         let writer = try Database(
-            creating: try BufferedFileStorage(path: directory.path(), access: .create, durability: .none),
+            creating: try BufferedFileStorage(path: directory.path(), access: .create, durability: .unsynced),
             hashing: SHA256.self)
         try Self.commit(1, through: writer)
 
@@ -175,7 +175,7 @@ final class ReadingWindow: ReadableStorage {
     func theEnginesDatabaseOverAFileOpenedToBeReadFollowsAWriter(reading: FileReading, buffered: Bool) throws {
         let directory = try TemporaryDirectory()
         let writer = try Database(
-            creating: try BufferedFileStorage(path: directory.path(), access: .create, durability: .none),
+            creating: try BufferedFileStorage(path: directory.path(), access: .create, durability: .unsynced),
             hashing: SHA256.self)
         try Self.commit(1, through: writer)
 
@@ -287,7 +287,8 @@ final class ReadingWindow: ReadableStorage {
         #expect(cases.count == 5)
         for (what, bytes, error) in cases {
             let directory = try TemporaryDirectory()
-            try writeBytes(try FileStorage(path: directory.path(), access: .create, durability: .none), bytes, at: 0)
+            try writeBytes(
+                try FileStorage(path: directory.path(), access: .create, durability: .unsynced), bytes, at: 0)
             #expect(throws: error, "\(what): by the path") {
                 _ = try ReadOnlyDatabase(path: directory.path(), hashSize: 20)
             }

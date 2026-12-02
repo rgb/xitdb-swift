@@ -17,7 +17,8 @@ import XitDBHashing
     /// A database of one list of `count` numbers in the file at `path`.
     private static func write(_ count: Int, at path: String) throws {
         let database = try Database(
-            creating: try BufferedFileStorage(path: path, access: .truncate, durability: .none), hashing: SHA256.self)
+            creating: try BufferedFileStorage(path: path, access: .truncate, durability: .unsynced),
+            hashing: SHA256.self)
         try database.withTransaction { root in
             let list = try ArrayList(root)
             for number in 0..<count { try list.append(UInt64(number)) }
@@ -80,7 +81,7 @@ import XitDBHashing
     func itReadsTheFile(reading: FileReading) throws {
         let directory = try TemporaryDirectory()
         let bytes = (0..<300).map { UInt8(truncatingIfNeeded: $0 &* 7) }
-        let writer = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let writer = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
         try writeBytes(writer, bytes, at: 0)
 
         let storage = try ReadOnlyFileStorage(path: directory.path(), reading: reading)

@@ -268,7 +268,7 @@ import Testing
     func onAReadOnlyFileAnUnfinishedCreationIsRefusedAtTheCut(version: FormatVersion) throws {
         for (what, bytes, error) in try Self.unfinishedCreations(version) {
             let directory = try TemporaryDirectory()
-            let writer = try FileStorage(path: directory.path(), access: .create, durability: .none)
+            let writer = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
             try writeBytes(writer, bytes, at: 0)
 
             // The engine's own database on a file opened to be read, as
@@ -731,7 +731,7 @@ import Testing
         let whole = try source.readCommitted(from: 0, to: committed)
 
         let directory = try TemporaryDirectory()
-        let writer = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let writer = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
         _ = try Self.makeReplica(writer)
         let before = try directory.contents()
 

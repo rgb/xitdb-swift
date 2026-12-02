@@ -737,17 +737,19 @@ enum Platform {
         _ = flock(descriptor, LOCK_UN)
     }
 
-    /// Takes an advisory lock on the whole file without waiting for it.
+    /// Takes an advisory lock on the whole file without waiting for it;
+    /// for ``FileLock/unlocked`` it takes none and makes no call.
     ///
     /// - Throws: `lockHeld` when a lock held elsewhere keeps this one out,
     ///   which `flock` reports as `EWOULDBLOCK`; `storageFailure` with any
     ///   other error it reported.
     static func lockFile(_ descriptor: Int32, _ lock: FileLock) throws(XitDBError) {
-        let operation: Int32 =
-            switch lock {
-            case .shared: LOCK_SH
-            case .exclusive: LOCK_EX
-            }
+        let operation: Int32
+        switch lock {
+        case .unlocked: return
+        case .shared: operation = LOCK_SH
+        case .exclusive: operation = LOCK_EX
+        }
         while true {
             if flock(descriptor, operation | LOCK_NB) == 0 { return }
             let error = errno

@@ -15,7 +15,7 @@ extension FileStorage {
     ///   - url: The file's URL.
     ///   - access: How to open the file.
     ///   - durability: How far a commit goes to reach the disk.
-    ///   - lock: The advisory lock to take, if any.
+    ///   - lock: The advisory lock to take, `unlocked` for none.
     ///   - reading: How the storage reads the file.
     /// - Throws: `storageFailure(errno:)` carrying `EINVAL` if the URL is
     ///   not a file's, before anything is opened, and what the
@@ -24,7 +24,7 @@ extension FileStorage {
         url: URL,
         access: FileAccess,
         durability: Durability = .full,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls
     ) throws(XitDBError) {
         guard url.isFileURL else { throw .storageFailure(errno: EINVAL) }
@@ -49,7 +49,7 @@ extension BufferedFileStorage {
     ///   - url: The file's URL.
     ///   - access: How to open the file.
     ///   - durability: How far a commit goes to reach the disk.
-    ///   - lock: The advisory lock to take, if any.
+    ///   - lock: The advisory lock to take, `unlocked` for none.
     ///   - reading: How the storage reads the file.
     ///   - bufferLimit: The most bytes to hold before flushing.
     /// - Throws: `storageFailure(errno:)` carrying `EINVAL` if the URL is
@@ -59,7 +59,7 @@ extension BufferedFileStorage {
         url: URL,
         access: FileAccess,
         durability: Durability = .full,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls,
         bufferLimit: UInt64 = BufferedFileStorage.defaultBufferLimit
     ) throws(XitDBError) {
@@ -82,14 +82,14 @@ extension ReadOnlyFileStorage {
     ///
     /// - Parameters:
     ///   - url: The file's URL.
-    ///   - lock: The advisory lock to take, if any.
+    ///   - lock: The advisory lock to take, `unlocked` for none.
     ///   - reading: How the storage reads the file.
     /// - Throws: `storageFailure(errno:)` carrying `EINVAL` if the URL is
     ///   not a file's, before anything is opened, and what the
     ///   initialiser that takes a path throws.
     public convenience init(
         url: URL,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls
     ) throws(XitDBError) {
         guard url.isFileURL else { throw .storageFailure(errno: EINVAL) }
@@ -110,7 +110,7 @@ extension ReadOnlyDatabase {
     ///
     /// - Parameters:
     ///   - url: The file's URL.
-    ///   - lock: The advisory lock to take, if any.
+    ///   - lock: The advisory lock to take, `unlocked` for none.
     ///   - reading: How the file is read.
     ///   - hashSize: The size in bytes the database's hashes must have, or
     ///     `nil` to take whatever the database records.
@@ -119,7 +119,7 @@ extension ReadOnlyDatabase {
     ///   initialiser that takes a path throws.
     public convenience init(
         url: URL,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls,
         hashSize: Int? = nil
     ) throws(XitDBError) {
@@ -132,7 +132,7 @@ extension ReadOnlyDatabase {
     ///
     /// - Parameters:
     ///   - url: The file's URL.
-    ///   - lock: The advisory lock to take, if any.
+    ///   - lock: The advisory lock to take, `unlocked` for none.
     ///   - reading: How the file is read.
     ///   - hashing: The hash function of the database's keys.
     /// - Throws: `storageFailure(errno:)` carrying `EINVAL` if the URL is
@@ -140,7 +140,7 @@ extension ReadOnlyDatabase {
     ///   initialiser that takes a path throws.
     public convenience init(
         url: URL,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls,
         hashing: (some KeyHashing).Type
     ) throws(XitDBError) {

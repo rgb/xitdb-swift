@@ -152,7 +152,7 @@ struct ReaderEnded: Error, CustomStringConvertible {
         /// lock, asked for the memory map or not.
         private static func writer(at path: String, mapped: Bool) throws -> FileStorage {
             try FileStorage(
-                path: path, access: .readWrite, durability: .none, lock: .exclusive,
+                path: path, access: .readWrite, durability: .unsynced, lock: .exclusive,
                 reading: mapped ? .memoryMap : .fileCalls)
         }
 

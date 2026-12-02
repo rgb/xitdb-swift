@@ -128,25 +128,26 @@ struct StorageUnderTest {
             path = nil
         case .file:
             let directory = try TemporaryDirectory()
-            storage = try FileStorage(path: directory.path(), access: .create, durability: .none)
+            storage = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
             stored = { try directory.contents() }
             path = directory.path()
         case .bufferedFile:
             let directory = try TemporaryDirectory()
-            storage = try BufferedFileStorage(path: directory.path(), access: .create, durability: .none)
+            storage = try BufferedFileStorage(path: directory.path(), access: .create, durability: .unsynced)
             stored = { try directory.contents() }
             path = directory.path()
         case .bufferedFileSmallWindow:
             let directory = try TemporaryDirectory()
             storage = try BufferedFileStorage(
-                path: directory.path(), access: .create, durability: .none, bufferLimit: 200)
+                path: directory.path(), access: .create, durability: .unsynced, bufferLimit: 200)
             stored = { try directory.contents() }
             path = directory.path()
         case .mappedFile:
             let directory = try TemporaryDirectory()
             storage = try readThroughTheMap(
                 try FileStorage(
-                    path: directory.path(), access: .create, durability: .none, lock: .exclusive, reading: .memoryMap,
+                    path: directory.path(), access: .create, durability: .unsynced, lock: .exclusive,
+                    reading: .memoryMap,
                     segmentSize: Platform.pageSize), at: directory.path())
             stored = { try directory.contents() }
             path = directory.path()
@@ -155,7 +156,7 @@ struct StorageUnderTest {
             storage = BufferedFileStorage(
                 try readThroughTheMap(
                     try FileStorage(
-                        path: directory.path(), access: .create, durability: .none, lock: .exclusive,
+                        path: directory.path(), access: .create, durability: .unsynced, lock: .exclusive,
                         reading: .memoryMap, segmentSize: Platform.pageSize), at: directory.path()))
             stored = { try directory.contents() }
             path = directory.path()

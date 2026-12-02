@@ -48,9 +48,10 @@ public final class ReadOnlyFileStorage: ReadableStorage {
     ///
     /// - Parameters:
     ///   - path: The path of the file, which must exist.
-    ///   - lock: An advisory lock to take on the file, or `nil` for none,
-    ///     which is what a reader wants: see ``FileLock/shared`` for what a
-    ///     reader's lock does to the file's writer.
+    ///   - lock: The advisory lock to take on the file, or
+    ///     ``FileLock/unlocked`` for none, which is what a reader wants: see
+    ///     ``FileLock/shared`` for what a reader's lock does to the file's
+    ///     writer.
     ///   - reading: How the file is read: by file calls, or through a
     ///     memory map, which makes a read a copy from memory where it is a
     ///     system call otherwise, in either of the two ways ``FileReading``
@@ -75,7 +76,7 @@ public final class ReadOnlyFileStorage: ReadableStorage {
     ///   rather than opening the file that the part before the NUL names.
     public convenience init(
         path: String,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading = .fileCalls
     ) throws(XitDBError) {
         try self.init(path: path, lock: lock, reading: reading, segmentSize: FileStorage.defaultSegmentSize)
@@ -89,14 +90,14 @@ public final class ReadOnlyFileStorage: ReadableStorage {
     ///   the page size.
     package init(
         path: String,
-        lock: FileLock? = nil,
+        lock: FileLock = .unlocked,
         reading: FileReading,
         segmentSize: Int,
         calls: FileCalls = FileCalls()
     ) throws(XitDBError) {
         // A reader never syncs: the level is the one that makes no call.
         file = try FileStorage(
-            openedToBeReadAt: path, durability: .none, lock: lock, reading: reading, segmentSize: segmentSize,
+            openedToBeReadAt: path, durability: .unsynced, lock: lock, reading: reading, segmentSize: segmentSize,
             calls: calls)
     }
 

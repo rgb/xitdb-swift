@@ -36,7 +36,7 @@ struct BatteryPlace {
         let path = directory + "/" + name
         guard put(bytes, at: path),
             let file = try? FileStorage(
-                path: path, access: .readWrite, durability: .none, lock: .exclusive, reading: .memoryMap)
+                path: path, access: .readWrite, durability: .unsynced, lock: .exclusive, reading: .memoryMap)
         else { return nil }
         // A file has no largest size of its own: a damaged count must not
         // fill the disk, so the calls that make the file longer refuse
@@ -56,7 +56,7 @@ struct BatteryPlace {
 
     /// Makes the file at `path` hold `bytes` and nothing else.
     private func put(_ bytes: [UInt8], at path: String) -> Bool {
-        guard let file = try? FileStorage(path: path, access: .truncate, durability: .none) else { return false }
+        guard let file = try? FileStorage(path: path, access: .truncate, durability: .unsynced) else { return false }
         return (try? file.write(bytes.span, at: 0)) != nil
     }
 }

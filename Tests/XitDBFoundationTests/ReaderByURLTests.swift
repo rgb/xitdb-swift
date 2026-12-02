@@ -45,7 +45,7 @@ import XitDBHashing
     /// hashed with SHA-256, or with SHA-1 for a file whose hashes are of
     /// another size.
     private static func write(at url: URL, withSHA1: Bool = false) throws {
-        let storage = try BufferedFileStorage(url: url, access: .create, durability: .none)
+        let storage = try BufferedFileStorage(url: url, access: .create, durability: .unsynced)
         let database =
             withSHA1
             ? try Database(creating: storage, hashing: Insecure.SHA1.self)

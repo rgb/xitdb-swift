@@ -154,7 +154,7 @@ A file storage is opened with a ``Durability``, which decides what the two syncs
 
 ```swift
 let storage = try BufferedFileStorage(
-    path: "cache.db", access: .create, durability: .none)
+    path: "cache.db", access: .create, durability: .unsynced)
 ```
 
 A level that a program takes from its configuration is made from its word, `Durability(rawValue:)`: the three words are
@@ -164,12 +164,12 @@ the levels' names (<doc:Storage>).
 |---|---|---|---|
 | ``Durability/full`` (the default) | A barrier, then a full flush of the drive | A commit that returned is there | about 4.1 ms |
 | ``Durability/ordered`` | A barrier, twice | The file opens; the latest commits may be missing | 0.2 to 0.7 ms |
-| ``Durability/none`` | Nothing | The file may not open at all | about 0.012 ms |
+| ``Durability/unsynced`` | Nothing | The file may not open at all | about 0.012 ms |
 
 The times are indicative: measured on 2026-11-18 on one machine, an Apple M4 with its internal SSD on APFS, macOS
 27.2.1, by `XitDBBenchmark --commit-cost`. A commit there is a small transaction through a ``BufferedFileStorage``, a
 moment appended to a history and one number put under a key; each time is the median of a run, of 300 commits at
-``Durability/full``, 999 at ``Durability/ordered`` and 19,998 at ``Durability/none``, and for ``Durability/ordered`` the
+``Durability/full``, 999 at ``Durability/ordered`` and 19,998 at ``Durability/unsynced``, and for ``Durability/ordered`` the
 range is the tenth to the ninetieth percentile. Yours will differ, by a lot on another kind of disk. What to take from
 them is the ratios: a full flush is expensive, and it is paid per commit, not per byte.
 
@@ -181,7 +181,7 @@ does not support one gets the next best.
 The table has one hole, at every level. A power loss in the middle of rewriting the committed size can leave it
 unreadable. Such a file does not open, although its commits are intact behind it: opening refuses it with
 ``XitDBError/untrustedRootHeader(lastVerified:)``, and ``Database/recover(_:ignoringRootHeader:)`` repairs it. See <doc:Recovery>, which also
-says what recovering can keep at ``Durability/none``.
+says what recovering can keep at ``Durability/unsynced``.
 
 None of the levels matters if only the process crashes: what has been written is in the operating system's hands
 by then, and a commit that returned survives at every level. They are about power loss and system crashes.
@@ -190,7 +190,7 @@ How to choose:
 
 - Use ``Durability/full`` for data you cannot get back, and group writes to keep the number of commits down.
 - Use ``Durability/ordered`` where losing the last few transactions is acceptable and a damaged file is not.
-- Use ``Durability/none`` for a file you would delete after a crash anyway, such as a scratch database or a cache.
+- Use ``Durability/unsynced`` for a file you would delete after a crash anyway, such as a scratch database or a cache.
 
 A ``MemoryStorage`` has nothing to sync, and its commits cost only what they write. <doc:Storage> says how a level is
 given, along with the rest of how to open a file.

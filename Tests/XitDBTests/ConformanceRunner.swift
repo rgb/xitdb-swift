@@ -80,22 +80,22 @@ final class ScriptStorage {
             let path = try #require(directory).path()
             storage =
                 readOnly
-                ? try FileStorage(openedToBeReadAt: path, durability: .none)
-                : try FileStorage(path: path, access: .create, durability: .none)
+                ? try FileStorage(openedToBeReadAt: path, durability: .unsynced)
+                : try FileStorage(path: path, access: .create, durability: .unsynced)
         case .bufferedFile:
             let path = try #require(directory).path()
             storage =
                 readOnly
-                ? BufferedFileStorage(try FileStorage(openedToBeReadAt: path, durability: .none))
-                : try BufferedFileStorage(path: path, access: .create, durability: .none)
+                ? BufferedFileStorage(try FileStorage(openedToBeReadAt: path, durability: .unsynced))
+                : try BufferedFileStorage(path: path, access: .create, durability: .unsynced)
         case .bufferedFileSmallWindow:
             // a window most of a script's writes restart or go around, as
             // the storage tests use it
             let path = try #require(directory).path()
             storage =
                 readOnly
-                ? BufferedFileStorage(try FileStorage(openedToBeReadAt: path, durability: .none), bufferLimit: 200)
-                : try BufferedFileStorage(path: path, access: .create, durability: .none, bufferLimit: 200)
+                ? BufferedFileStorage(try FileStorage(openedToBeReadAt: path, durability: .unsynced), bufferLimit: 200)
+                : try BufferedFileStorage(path: path, access: .create, durability: .unsynced, bufferLimit: 200)
         case .mappedFile:
             storage = try mappedFile(readOnly: readOnly)
         case .mappedBufferedFile:
@@ -113,9 +113,9 @@ final class ScriptStorage {
         return try readThroughTheMap(
             readOnly
                 ? try FileStorage(
-                    openedToBeReadAt: path, durability: .none, reading: .memoryMap, segmentSize: Platform.pageSize)
+                    openedToBeReadAt: path, durability: .unsynced, reading: .memoryMap, segmentSize: Platform.pageSize)
                 : try FileStorage(
-                    path: path, access: .create, durability: .none, lock: .exclusive, reading: .memoryMap,
+                    path: path, access: .create, durability: .unsynced, lock: .exclusive, reading: .memoryMap,
                     segmentSize: Platform.pageSize), at: path)
     }
 
@@ -143,7 +143,7 @@ final class ScriptStorage {
             }
             memoryBytes.replaceSubrange(Int(offset)..<end, with: bytes)
         case .file, .bufferedFile, .bufferedFileSmallWindow, .mappedFile, .mappedBufferedFile:
-            let file = try FileStorage(path: try #require(directory).path(), access: .create, durability: .none)
+            let file = try FileStorage(path: try #require(directory).path(), access: .create, durability: .unsynced)
             try file.write(bytes.span, at: offset)
         }
     }
@@ -161,7 +161,7 @@ final class ScriptStorage {
         case .memory:
             memoryBytes = bytes
         case .file, .bufferedFile, .bufferedFileSmallWindow, .mappedFile, .mappedBufferedFile:
-            let file = try FileStorage(path: try #require(directory).path(), access: .truncate, durability: .none)
+            let file = try FileStorage(path: try #require(directory).path(), access: .truncate, durability: .unsynced)
             try file.write(bytes.span, at: 0)
         }
     }
@@ -176,7 +176,7 @@ final class ScriptStorage {
             }
             memoryBytes.removeLast(memoryBytes.count - Int(length))
         case .file, .bufferedFile, .bufferedFileSmallWindow, .mappedFile, .mappedBufferedFile:
-            let file = try FileStorage(path: try #require(directory).path(), access: .create, durability: .none)
+            let file = try FileStorage(path: try #require(directory).path(), access: .create, durability: .unsynced)
             guard length <= (try file.length) else { throw UnknownInScript("raw_truncate to more than the file has") }
             try file.truncate(to: length)
         }

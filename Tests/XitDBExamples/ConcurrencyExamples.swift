@@ -22,7 +22,7 @@ import XitDBHashing
             group.addTask {
                 // The writer: a storage and a database of its own, and the lock.
                 let storage = try BufferedFileStorage(
-                    path: scratch.path("main.db"), access: .readWrite, durability: .none, lock: .exclusive)
+                    path: scratch.path("main.db"), access: .readWrite, durability: .unsynced, lock: .exclusive)
                 let database = try Database(opening: storage, hashing: SHA256.self)
                 let history = try ArrayList<ReadWrite>(database.rootCursor)
                 for number in 1...commits {

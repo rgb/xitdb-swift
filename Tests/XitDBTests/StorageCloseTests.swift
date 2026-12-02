@@ -120,7 +120,7 @@ import XitDBHashing
             directory = try TemporaryDirectory()
             do {
                 let made = try Database(
-                    creating: try BufferedFileStorage(path: directory.path(), access: .create, durability: .none),
+                    creating: try BufferedFileStorage(path: directory.path(), access: .create, durability: .unsynced),
                     hashing: SHA256.self)
                 try made.withTransaction { root in
                     let list = try ArrayList(root)
@@ -132,8 +132,9 @@ import XitDBHashing
             case .file, .mappedFile, .bufferedFile, .mappedBufferedFile:
                 // the map needs the writer's lock
                 let file = try FileStorage(
-                    path: directory.path(), access: .readWrite, durability: .none,
-                    lock: lock || kind.isMapped ? .exclusive : nil, reading: reading, segmentSize: Platform.pageSize,
+                    path: directory.path(), access: .readWrite, durability: .unsynced,
+                    lock: lock || kind.isMapped ? .exclusive : .unlocked, reading: reading,
+                    segmentSize: Platform.pageSize,
                     calls: calls.counting())
                 self.file = file
                 if kind == .file || kind == .mappedFile {
@@ -148,7 +149,7 @@ import XitDBHashing
                 }
             case .readOnlyFile, .mappedReadOnlyFile:
                 let reader = try ReadOnlyFileStorage(
-                    path: directory.path(), lock: lock ? .shared : nil, reading: reading,
+                    path: directory.path(), lock: lock ? .shared : .unlocked, reading: reading,
                     segmentSize: Platform.pageSize, calls: calls.counting())
                 file = reader.file
                 (storage, writable) = (reader, nil)
@@ -550,7 +551,7 @@ import XitDBHashing
         #expect(try ArrayList(reader.rootCursor).count == 500)
 
         let next = try Database(
-            opening: try BufferedFileStorage(path: subject.directory.path(), access: .readWrite, durability: .none),
+            opening: try BufferedFileStorage(path: subject.directory.path(), access: .readWrite, durability: .unsynced),
             hashing: SHA256.self)
         try next.withTransaction { root in try ArrayList(root).append(UInt64(500)) }
         #expect(try ArrayList(next.rootCursor.readOnly).count == 501)

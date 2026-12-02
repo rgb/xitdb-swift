@@ -12,7 +12,8 @@ import Testing
 
     init() throws {
         directory = try TemporaryDirectory()
-        storage = try BufferedFileStorage(path: directory.path(), access: .create, durability: .none, bufferLimit: 16)
+        storage = try BufferedFileStorage(
+            path: directory.path(), access: .create, durability: .unsynced, bufferLimit: 16)
     }
 
     private func onDisk() throws -> [UInt8] {
@@ -389,7 +390,7 @@ import Testing
         #expect(storage.fileLength == nil)
 
         // while it is not cached, a change made by someone else is seen
-        let other = try FileStorage(path: directory.path(), access: .create, durability: .none)
+        let other = try FileStorage(path: directory.path(), access: .create, durability: .unsynced)
         try writeBytes(other, [4, 5], at: 3)
         #expect(try storage.length == 5)
         #expect(try everything() == [1, 2, 3, 4, 5])
@@ -409,7 +410,7 @@ import Testing
     /// A storage whose file can be made to refuse writes, as a full disk
     /// would.
     private func storageOverAFileThatCanFail() throws -> (FileStorage, BufferedFileStorage) {
-        let file = try FileStorage(path: directory.path("full.db"), access: .create, durability: .none)
+        let file = try FileStorage(path: directory.path("full.db"), access: .create, durability: .unsynced)
         return (file, BufferedFileStorage(file, bufferLimit: 16))
     }
 
@@ -492,7 +493,7 @@ import Testing
 
     @Test func unflushedBytesAreLostWhenTheStorageGoesAway() throws {
         do {
-            let short = try BufferedFileStorage(path: directory.path("lost.db"), access: .create, durability: .none)
+            let short = try BufferedFileStorage(path: directory.path("lost.db"), access: .create, durability: .unsynced)
             try writeBytes(short, [1, 2, 3], at: 0)
             try short.flush()
             try writeBytes(short, [4, 5, 6], at: 3)
@@ -508,7 +509,7 @@ import Testing
     }
 
     @Test func wrapsAnExistingFileStorage() throws {
-        let file = try FileStorage(path: directory.path("wrapped.db"), access: .create, durability: .none)
+        let file = try FileStorage(path: directory.path("wrapped.db"), access: .create, durability: .unsynced)
         try writeBytes(file, [1, 2, 3], at: 0)
         let buffered = BufferedFileStorage(file, bufferLimit: 8)
         try writeBytes(buffered, [4, 5], at: 3)

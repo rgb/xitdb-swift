@@ -181,3 +181,23 @@ func acceptedReads(path: String, source: Database) throws(XitDBError) -> UInt64 
     total += try ReadOnlyDatabase(opening: either).committedSize
     return total
 }
+
+/// The four choices a file storage is opened with, as a program writes
+/// them: no lock and no sync by their cases, a lock that follows the way of
+/// reading, and a lock read from text, whose missing word is handled before
+/// the storage is opened. What it may not write is in
+/// `RefusedChoices.swift`.
+func acceptedChoices(path: String, word: String, reading: FileReading) throws -> Bool {
+    _ = try FileStorage(path: path, access: .create, durability: .unsynced, lock: .unlocked)
+    _ = try BufferedFileStorage(
+        path: path, access: .create, lock: reading.isThroughAMap ? .exclusive : .unlocked, reading: reading)
+    guard let lock = FileLock(rawValue: word) else { return false }
+    _ = try ReadOnlyDatabase(path: path, lock: lock)
+    _ = try ReadOnlyFileStorage(path: path, lock: FileLock(rawValue: word) ?? .unlocked)
+    // Beside an optional `.none` is the optional's own: "no such word".
+    let unknown = FileLock(rawValue: word) == .none || Durability(rawValue: word) == .none
+    switch lock {
+    case .unlocked: return unknown
+    case .shared, .exclusive: return true
+    }
+}

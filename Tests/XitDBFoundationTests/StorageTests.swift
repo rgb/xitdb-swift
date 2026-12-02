@@ -126,7 +126,7 @@ import XitDBHashing
         // The lock: a second asker is refused while the first holds it, a
         // reader that asks for one among them; a reader that asks for none
         // opens.
-        let locked = try FileStorage(url: url, access: .create, durability: .none, lock: .exclusive)
+        let locked = try FileStorage(url: url, access: .create, durability: .unsynced, lock: .exclusive)
         #expect(throws: XitDBError.lockHeld) {
             try BufferedFileStorage(url: url, access: .readWrite, lock: .exclusive)
         }
