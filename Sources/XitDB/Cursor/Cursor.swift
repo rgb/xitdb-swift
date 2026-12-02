@@ -622,7 +622,10 @@ extension Cursor where Access == ReadWrite {
     /// What decides is the slot as it is in the database now, not the copy
     /// of it this cursor took when it was made: another cursor may have
     /// written a value there since, and that value is kept. The original
-    /// decides by the cursor's copy, and overwrites such a value.
+    /// decides by the cursor's copy, and overwrites such a value. It does
+    /// so on purpose: its author holds a cursor's methods for the
+    /// low-level API and declined the read. Here a cursor is what a program
+    /// holds, and the read stays.
     ///
     /// The value is written when the slot is empty, which means never
     /// written. It is also written when this cursor was made on an empty
