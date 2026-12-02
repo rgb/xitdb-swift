@@ -126,7 +126,10 @@ replication.
 ### When a sync fails
 
 If a sync at the replica's committed size is interrupted, the replica stays at its last commit. What was written past that is
-ignored, and the next sync or transaction discards it, so you sync again:
+ignored, and the next sync or transaction discards it, so you sync again. A sync ends as a transaction does, with the root
+header's write and a sync after it, and a failure of the storage there is thrown as a transaction's is (<doc:Errors>): after
+``XitDBError/commitNotSynced(_:)`` the bytes are committed, and the next sync starts after them, and after
+``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` the replica's committed size says whether they are.
 
 ```swift
 let start = try source.replicationStart(for: try replica.replicaState)
@@ -143,14 +146,16 @@ start with a database header, a format version this package does not read, anoth
 throws within those first 20 bytes leave the replica as it was. So does a start and a count whose end no position can
 be, at 0 or anywhere. What a copy that fails after that leaves depends on where the replica is.
 
-On a file, a ``FileStorage`` or a ``BufferedFileStorage``, the copy is written into a new file beside the replica's, named
-after it with `.incoming` added, and the new file is given the replica's name only when the copy's committed size has been
-written and synced. A copy that fails, or a process that ends in the middle of one, leaves the replica the database it was:
-its last commit, and its own ``Database/replicaState``, to which the source answers as before. The new file is removed when
-the copy fails. One left by a process that ended is removed by the next full sync, and when the replica is next opened for
-writing with ``FileLock/exclusive``; it is the library's own file, no larger than the database, and safe to delete while no
-process has the replica open for writing. A full sync onto a file therefore needs room for the old file and the new one
-together, and a directory in which the process may create and rename a file: where it may not, the sync fails with
+On a file, a ``FileStorage`` or a ``BufferedFileStorage``, the copy is written into a new file beside the replica's, named after
+it with `.incoming` added, and the new file is given the replica's name only when the copy's committed size has been written and
+synced. A copy that fails before then, or a process that ends in the middle of one, leaves the replica the database it was: its
+last commit, and its own ``Database/replicaState``, to which the source answers as before. Once the new file has the name, the
+directory is synced, and a failure there is ``XitDBError/commitNotSynced(_:)``: the replica is the new database, and what is not
+known is whether the name survives a crash of the system or a power loss. The new file is removed when the copy fails. One left
+by a process that ended is removed by the next full sync, and when the replica is next opened for writing with
+``FileLock/exclusive``; it is the library's own file, no larger than the database, and safe to delete while no process has the
+replica open for writing. A full sync onto a file therefore needs room for the old file and the new one together, and a
+directory in which the process may create and rename a file: where it may not, the sync fails with
 ``XitDBError/storageFailure(errno:)`` and the replica is as it was.
 
 The new file is given the old one's permission bits before a byte is written to it, and on Apple's platforms its access control
@@ -166,18 +171,19 @@ one removes the earlier one's new file and makes its own, and the earlier sync t
 gives the name to nothing and goes back to the old file. Only a lock keeps two writers' copies apart. A writer that wants a new
 file left by a process that ended gone when it opens the replica takes ``FileLock/exclusive``.
 
-In memory, and in a storage of your own, the copy is made in place, as the original makes it. The replica
-is emptied, so a copy that fails then leaves a database without a first commit: the incoming header, a committed size of
-zero, and what of the data was written. A copy from an array writes all of its bytes before it checks the trailer, so bytes
-cut short are all there. A copy from a ``ByteSource`` writes the data in blocks of 4,096 bytes, counted from the end of the
-root header, each once all of it has arrived, as the original does, so it leaves the blocks that arrived whole, and one
-that stops within the first 4,096 bytes after the headers leaves the headers alone. The replica's
-``Database/replicaState`` is a size of zero and a checksum of zero, to which the source answers 0, so the next sync replaces
-it; everything else on it throws ``XitDBError/invalidDatabase`` until then. What was written may still hold the source's
-earlier commits whole, and ``Database/recover(_:ignoringRootHeader:)`` keeps the last of them, after which the source sends only the rest: see <doc:Recovery>. A
-file can hold such a database too, written by the original or by a version of this package up to 0.5.1, which copied onto
-files in place. Opened, such a file opens if it is longer than a new database; one no longer than that, such as the headers
-alone, is taken for a creation that did not finish, which opening refuses and creating builds over (see <doc:Storage>).
+In memory, and in a storage of your own, the copy is made in place, as the original makes it, and ends as a sync at the
+replica's committed size does, above. The replica is emptied, so a copy that fails before its end leaves a database without a
+first commit: the incoming header, a committed size of zero, and what of the data was written. A copy from an array writes all
+of its bytes before it checks the trailer, so bytes cut short are all there. A copy from a ``ByteSource`` writes the data in
+blocks of 4,096 bytes, counted from the end of the root header, each once all of it has arrived, as the original does, so it
+leaves the blocks that arrived whole, and one that stops within the first 4,096 bytes after the headers leaves the headers
+alone. The replica's ``Database/replicaState`` is a size of zero and a checksum of zero, to which the source answers 0, so the
+next sync replaces it; everything else on it throws ``XitDBError/invalidDatabase`` until then. What was written may still hold
+the source's earlier commits whole, and ``Database/recover(_:ignoringRootHeader:)`` keeps the last of them, after which the
+source sends only the rest: see <doc:Recovery>. A file can hold such a database too, written by the original or by a version of
+this package up to 0.5.1, which copied onto files in place. Opened, such a file opens if it is longer than a new database; one
+no longer than that, such as the headers alone, is taken for a creation that did not finish, which opening refuses and creating
+builds over (see <doc:Storage>).
 
 What a file storage does for a full sync can be done by hand, for a replica in a storage of your own that must not be left
 without a first commit, or to keep the old file: check for a full sync, and write the copy to a new file, which takes the

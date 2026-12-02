@@ -282,4 +282,118 @@ import XitDBHashing
         try map.put("hello, world", forKey: "greeting")
         #expect(throws: XitDBError.streamTooLong) { try map.cursor(forKey: "greeting")!.readBytes(maxCount: 4) }
     }
+
+    /// Whether a transaction that may fail at the end of its commit wrote,
+    /// as the page's section on the end of a commit settles it.
+    private static func visit(_ database: Database) throws -> Bool {
+        var written = false
+        do {
+            try database.withTransaction { root in
+                try HashMap(root).put(UInt64(2), forKey: "visits")
+            }
+            written = true
+        } catch XitDBError.commitNotSynced {
+            // The commit stands, and is not to be made again.
+            written = true
+        } catch XitDBError.commitInDoubt(let sizeIfItStands, _) {
+            // Asked once the storage reads again: a torn root header throws here.
+            written = try database.committedSize == sizeIfItStands
+        }
+        return written
+    }
+
+    /// A database in a storage that fails at the end of a commit as it is
+    /// told, with 1 under "visits".
+    private static func visited() throws -> (Database, FailingAtTheEnd) {
+        let storage = FailingAtTheEnd()
+        let database = try Database(creating: storage, hashing: SHA256.self)
+        try database.withTransaction { root in try HashMap(root).put(UInt64(1), forKey: "visits") }
+        return (database, storage)
+    }
+
+    private static func visits(in database: Database) throws -> UInt64? {
+        try HashMap(database.rootCursor.readOnly).value(forKey: "visits", as: UInt64.self)
+    }
+
+    @Test func theEndOfACommit() throws {
+        // Nothing fails: written.
+        var (database, storage) = try Self.visited()
+        #expect(try Self.visit(database))
+        #expect(try Self.visits(in: database) == 2)
+
+        // The sync after the root header fails: written, and read.
+        (database, storage) = try Self.visited()
+        storage.failure = .syncAfterTheRootHeader
+        #expect(try Self.visit(database))
+        storage.failure = .passing
+        #expect(try Self.visits(in: database) == 2)
+
+        // The root header's write fails before a byte of it: not written.
+        (database, storage) = try Self.visited()
+        let before = try database.committedSize
+        storage.failure = .rootHeaderWrite(keeping: 0)
+        #expect(try !Self.visit(database))
+        storage.failure = .passing
+        #expect(try database.committedSize == before)
+        #expect(try Self.visits(in: database) == 1)
+
+        // It fails after all eight bytes: written.
+        (database, storage) = try Self.visited()
+        storage.failure = .rootHeaderWrite(keeping: 8)
+        #expect(try Self.visit(database))
+        storage.failure = .passing
+        #expect(try Self.visits(in: database) == 2)
+
+        // It fails after seven, which name neither commit: the committed
+        // size throws, and a recovery brings the file to one of the two.
+        (database, storage) = try Self.visited()
+        storage.failure = .rootHeaderWrite(keeping: 7)
+        #expect(throws: XitDBError.self) { try Self.visit(database) }
+        storage.failure = .passing
+        let recovered = try Database.recover(storage, hashing: SHA256.self)
+        #expect(try [UInt64(1), 2].contains(Self.visits(in: recovered)))
+    }
+}
+
+/// A storage in memory that fails at the end of a commit when it is told
+/// to: in the write of the root header's committed size, eight bytes at
+/// offset 24, after writing as many of them as it is to keep, or in the
+/// sync after it.
+private final class FailingAtTheEnd: WritableStorage {
+    enum Failure {
+        case passing
+        case rootHeaderWrite(keeping: Int)
+        case syncAfterTheRootHeader
+    }
+
+    private let inner = MemoryStorage()
+    var failure = Failure.passing
+
+    func read(into buffer: inout MutableSpan<UInt8>, range: Range<Int>, at offset: UInt64) throws(XitDBError) -> Int {
+        try inner.read(into: &buffer, range: range, at: offset)
+    }
+
+    var length: UInt64 {
+        get throws(XitDBError) { try inner.length }
+    }
+
+    func write(_ bytes: Span<UInt8>, at offset: UInt64) throws(XitDBError) {
+        if case .rootHeaderWrite(let keeping) = failure, offset == 24, bytes.count == 8 {
+            if keeping > 0 { try inner.write(bytes.extracting(0..<keeping), at: offset) }
+            throw .storageFailure(errno: 5)
+        }
+        try inner.write(bytes, at: offset)
+    }
+
+    func truncate(to length: UInt64) throws(XitDBError) {
+        try inner.truncate(to: length)
+    }
+
+    func flush() throws(XitDBError) {}
+
+    func sync(_ point: SyncPoint) throws(XitDBError) {
+        if case .syncAfterTheRootHeader = failure, case .afterRootHeader = point {
+            throw .storageFailure(errno: 5)
+        }
+    }
 }

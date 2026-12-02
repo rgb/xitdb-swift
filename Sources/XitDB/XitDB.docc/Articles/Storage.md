@@ -36,6 +36,13 @@ Use ``BufferedFileStorage`` for a database in a file. Writes collect in a window
 fills up or a commit syncs. The window holds up to ``BufferedFileStorage/bufferLimit``, 2 MiB by default, and a write larger than
 that goes straight to the file.
 
+A commit's root header goes into the window too, and reaches the file in the flush of the commit's last sync. Where that flush
+fails, the call throws ``XitDBError/commitNotSynced(_:)``: the commit stands for the database that made it, which reads the
+window, while the file may not have it yet, and another opener of the file goes on seeing the commit before it until a later
+flush writes the bytes: the one the next transaction makes as it begins to write, or ``BufferedFileStorage/flush()``. If the
+process ends before a flush passes, that commit is lost, with no crash of the system. So after that error a program flushes, or
+commits again, before it calls the write safe from a restart: see <doc:Errors>.
+
 ``FileStorage`` makes a system call for every read and write, unless it reads through a memory map. On one machine that
 made 100,000 puts in one transaction about three times as slow as through the buffer, and reading no slower, since the
 buffer only holds writes.
@@ -96,7 +103,8 @@ path makes an empty file and the program goes on to the next error. With ``FileA
 A file that is only to be read is opened as a ``ReadOnlyFileStorage``, which takes no access: it opens the file if it
 exists and fails if it does not.
 
-A failure to open, including a missing file, throws ``XitDBError/storageFailure(errno:)``.
+A failure to open, including a missing file, throws ``XitDBError/storageFailure(errno:)``; a lock that another opener's lock
+keeps out throws ``XitDBError/lockHeld`` (see The lock, below).
 
 A file storage reads its file by file calls unless it is opened with `reading:` for a memory map, which makes a read a copy from
 memory: ``FileReading/memoryMap``, the one to take for reads by key, or ``FileReading/memoryMapReadAhead``. A map asks for the
@@ -141,12 +149,11 @@ storage is opened with, ``FileAccess``, ``Durability``, ``FileLock`` and ``FileR
 its raw value, so a word becomes a case, and a case a word, with nothing of the program's own between them:
 
 ```swift
-// A server's way of reading its file, from its configuration.
-guard let reading = FileReading(rawValue: word) else { throw UnknownWord(word: word) }
-// The lock follows the way of reading: a map asks for the exclusive one.
+// A server's lock and way of reading its file, from its configuration.
+guard let lock = FileLock(rawValue: lockWord) else { throw UnknownWord(word: lockWord) }
+guard let reading = FileReading(rawValue: readingWord) else { throw UnknownWord(word: readingWord) }
 let storage = try BufferedFileStorage(
-    path: "main.db", access: .create,
-    lock: reading.isThroughAMap ? .exclusive : .unlocked, reading: reading)
+    path: "main.db", access: .create, lock: lock, reading: reading)
 ```
 
 The words are twelve, and they are kept: a case that is renamed keeps its word.
@@ -166,10 +173,13 @@ Each of the four is `Codable`, coded as its word and nothing more, so a settings
 nothing written, and a word that names no case fails the decoding.
 
 A word is its case's name, but for two: the word `none` is ``Durability/unsynced``, the level that never syncs, and
-``FileLock/unlocked``, no lock. No case is named `none`, since `rawValue:` gives an optional, beside which `.none` is the
-optional's own: `FileLock(rawValue: word) == .none` asks whether the word names no case. A storage's `lock:` takes a lock
-and no optional, so a lock read from text is turned into a case, and a word that names none is handled, before the
-storage is opened.
+``FileLock/unlocked``, no lock; the lock's three words are the ones Zig, the original's language, gives a file's locks. No case
+is named `none`, since `rawValue:` gives an optional, beside which `.none` is the optional's own:
+`FileLock(rawValue: word) == .none` asks whether the word names no case. A storage's `lock:` takes a lock and no optional, so a
+word that names none is handled where it is read, as above: `FileLock(rawValue: word) ?? .unlocked` would make a misspelt
+`exclusive` no lock, with no error. A program that does not read its lock lets it follow the way of reading,
+`lock: reading.isThroughAMap ? .exclusive : .unlocked`, as ``FileReading/isThroughAMap`` shows: a map asked for without the
+exclusive lock is refused with ``XitDBError/memoryMapNeedsLock`` when a storage that writes is opened.
 
 ### Two format versions
 
@@ -201,18 +211,22 @@ several times the read, and by file calls about as much as the read: a reader th
 once for each commit it wants to see, and reads through it, as <doc:HowAFileIsRead> shows.
 
 Opened by a path, the database opens the file itself, as a ``ReadOnlyFileStorage``, and hands it out as
-``ReadOnlyDatabase/fileStorage``. The reader asks it whether a memory map it asked for was had (<doc:HowAFileIsRead>) and
-whether its file was replaced under its name, below, and closes it to give up the file, or a lock, at a moment of its
-choosing. Left alone, a lock it took is let go when the database and the cursors, collections and iterators made from it have
-gone, and its file is closed when its snapshots have gone too. A reader can as well open the storage itself, keep it, and open
-the database over it, which is the same in two lines:
+``ReadOnlyDatabase/fileStorage``. That is what the reader asks whether a memory map it asked for was had
+(<doc:HowAFileIsRead>) and whether its file was replaced under its name (below), and what it closes to give up the file, or a
+lock, at a moment of its choosing:
 
 ```swift
-// A reader that keeps its storage, to ask it and to close it.
-let storage = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMap)
-let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
-let mapped = storage.isMemoryMapped
+// A reader opened by its path asks the storage its database opened.
+let database = try ReadOnlyDatabase(path: "main.db", reading: .memoryMap, hashing: SHA256.self)
+let mapped = database.fileStorage?.isMemoryMapped ?? false
+let current = try database.fileStorage?.isStillAtPath ?? true
 ```
+
+`fileStorage` is `nil` only under a database opened over a storage of another kind; one opened by a path always has it. Left
+alone, a lock the reader took is let go when the database and the cursors, collections and iterators made from it have gone, and
+its file is closed when its snapshots have gone too. A reader that is given its storage, and not a path, opens the database over
+it with ``ReadOnlyDatabase/init(opening:hashing:)``, as below, and asks the storage it was given, which is the one `fileStorage`
+hands out where it is a ``ReadOnlyFileStorage``.
 
 A ``ReadOnlyDatabase`` has no writing members, and its root is a ``Cursor`` of ``ReadOnly`` access, so the collections made
 from it are the read-only ones: a write through a reader does not compile. It reads any ``ReadableStorage``, a storage of
@@ -237,9 +251,9 @@ let storage: any ReadableStorage =
 let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
 ```
 
-A reader keeps the file it opened. When the writer brings a new file under the name, as a sync from 0 does
-(<doc:Replication>), or a restore or a deployment replaces the file, the reader goes on reading the old one, whole;
-``ReadOnlyFileStorage/isStillAtPath`` tells it, asked of the storage it kept or of the one its database hands out, and it
+A reader keeps the file it opened. When the writer brings a new file under the name, as a sync from 0 does (<doc:Replication>),
+or a restore or a deployment replaces the file, the reader goes on reading the old one, whole;
+``ReadOnlyFileStorage/isStillAtPath`` tells it, asked of the storage its database hands out or of the one it was given, and it
 opens the path again.
 
 ### The lock
@@ -255,21 +269,22 @@ let writer = try BufferedFileStorage(
 ```
 
 A ``FileLock`` is never waited for. If another opener's lock keeps it out, opening fails with ``XitDBError/lockHeld``, and you
-decide whether to try again. It is advisory, so it keeps out only those who ask for one too. A reader need
-not ask: it does not get in the writer's way, and it gets a consistent view without one. A reader that takes a ``FileLock/shared``
-lock does keep the writer out, and holds that lock until its storage goes away or is closed. A writer
-of this package that asks for its lock is refused while any reader holds one; one that waits for its lock, as the writer in the
-original's README does, stands still for as long as any reader holds one.
+decide whether to try again. It is advisory, so it keeps out only those who ask for one too. A reader need not ask: it does not
+get in the writer's way, and it gets a consistent view without one. A reader that takes a ``FileLock/shared`` lock does keep the
+writer out, and holds that lock until its storage goes away or is closed. A writer of this package that asks for its lock is
+refused while any reader holds one; one that waits for its lock, as the writer in the original's README does, stands still for
+as long as any reader holds one.
 
-No lock is taken unless you ask for one. Holding a lock on a file in a shared container while an iOS app is suspended gets the app
-terminated, so that decision is left to you: let the storage go, or close it, before the app is suspended. Elsewhere on iOS a lock
-between processes is moot, since an app's own files are not open to other processes.
+No lock is taken unless you ask for one: ``FileLock/unlocked`` is the default. Holding a lock on a file in a shared container
+while an iOS app is suspended gets the app terminated, so that decision is left to you: let the storage go, or close it, before
+the app is suspended. Elsewhere on iOS a lock between processes is moot, since an app's own files are not open to other
+processes.
 
 A program that starts child processes has one thing more to know. A child holds a copy of every open file, and a lock with it,
-from the moment it is made until it starts its own program. So a lock asked for on a file this process has just closed, as when a
-storage is opened again or a file is recovered, can be refused with ``XitDBError/lockHeld`` for a moment while a child is being
-started on another thread. The library opens its files close-on-exec, which makes that moment short and cannot take it away: ask again, or
-start no child while a locked file is being opened again.
+from the moment it is made until it starts its own program. So a lock asked for on a file this process has just closed, as when
+a storage is opened again or a file is recovered, can be refused with ``XitDBError/lockHeld`` for a moment while a child is
+being started on another thread. The library opens its files close-on-exec, which makes that moment short and cannot take it
+away: ask again, or start no child while a locked file is being opened again.
 
 ### Closing a file
 
@@ -293,7 +308,9 @@ open, `close()` returns `false`, and the file is closed when the last such snaps
 the file has to be closed now.
 
 Close after a commit. A buffered storage drops what it holds and has not written, and a transaction that is under way fails at
-its next write and commits nothing: what it wrote lies past the last commit, where the next writer discards it.
+its next write and commits nothing: what it wrote lies past the last commit, where the next writer discards it. After
+``XitDBError/commitNotSynced(_:)`` what a buffered storage holds can be that commit's root header: flush it first, as Which to
+use says.
 
 ### Writing a storage
 

@@ -223,6 +223,22 @@ private enum ByteSum: KeyHashing {
         #expect(database.fileStorage === database.fileStorage)
     }
 
+    /// `ReadOnlyFileStorage`: a reader that opens its storage itself, and
+    /// asks it whether the map was had.
+    @Test func aReaderThatOpensItsStorageItself() throws {
+        let scratch = ScratchDirectory()
+        defer { scratch.remove() }
+        try Self.writeTheAnswer(at: scratch.path("main.db"))
+
+        let storage = try ReadOnlyFileStorage(path: scratch.path("main.db"), reading: .memoryMap)
+        let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
+        let mapped = storage.isMemoryMapped
+        // A scratch folder is on this machine's own volume, which is mapped.
+        #expect(mapped)
+        #expect(database.fileStorage === storage)
+        #expect(try HashMap(database.rootCursor).value(forKey: "answer", as: UInt64.self) == 42)
+    }
+
     /// `FileReading.isThroughAMap`: a writer's lock that follows the way of
     /// reading opens by each of the three, and its storage is asked as told.
     @Test(arguments: [FileReading.fileCalls, .memoryMap, .memoryMapReadAhead])

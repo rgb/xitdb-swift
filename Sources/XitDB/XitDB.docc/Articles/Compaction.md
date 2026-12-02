@@ -36,6 +36,14 @@ It gets a new random file ID unless you give one, so it is a new file as far as 
 <doc:Replication>. In an empty storage, or one that holds only what a creation that did not finish left, it is created
 at format version 2, whatever this one's version is: see <doc:Storage>.
 
+A compaction ends with the target's commit, and a failure of the storage there is the target's, thrown as a
+transaction's is (<doc:Errors>): after ``XitDBError/commitNotSynced(_:)`` the target holds the compacted database,
+committed, though the call threw, and after ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it may, which its
+committed size settles, the storage opened again where the call handed out no database. Into an empty storage the
+compaction first creates the target, with a commit of its own that can fail the same way: what a failure leaves from
+then until the compaction's commit is an empty database, or a creation that did not finish, and a compaction into it can
+be run again.
+
 The source can be a ``SnapshotDatabase``, made over a ``Snapshot``, so that another task compacts the snapshot's commit
 while the writer goes on committing. A snapshot of one collection, made with ``Snapshot/init(_:)``, is not a whole
 commit, and compacting a ``SnapshotDatabase`` over one is refused with ``XitDBError/subCollectionSnapshot``.
@@ -45,13 +53,14 @@ opened, so a snapshot of a storage opened with ``FileReading/memoryMap``, the wr
 cold file in a page at a time (<doc:HowAFileIsRead>). The task that compacts opens the file itself, to be read, with
 ``FileReading/memoryMapReadAhead``, which tells the system nothing of how the file is read, and compacts a snapshot of
 that, beside the writer's storage in the same process. Neither the storage nor the database is `Sendable`, so it opens
-both itself, and it keeps the storage, to ask it what the list below asks:
+both itself, by the path, and asks the storage the database hands out, ``ReadOnlyDatabase/fileStorage``, what the list
+below asks:
 
 ```swift
 // The task that compacts: the file opened to be read, through a map that reads ahead,
 // and the commit a snapshot pins.
-let source = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMapReadAhead)
-let reader = try ReadOnlyDatabase(opening: source, hashing: SHA256.self)
+let reader = try ReadOnlyDatabase(
+    path: "main.db", reading: .memoryMapReadAhead, hashing: SHA256.self)
 let pinned = SnapshotDatabase(try reader.snapshot())
 let target = try BufferedFileStorage(path: "compact.db", access: .truncate)
 var offsets = MemoryOffsetMap()
@@ -66,14 +75,14 @@ writer's lock go. The reader's map takes the file's length in address space a se
 can go wrong:
 
 - **A full copy onto the file by the writer meanwhile.** The compaction finishes on the old database, whole, and a
-  program that then gives the compacted file the name puts the old database over the new one: ask the reader's
-  ``ReadOnlyFileStorage/isStillAtPath`` before the rename.
+  program that then gives the compacted file the name puts the old database over the new one: ask
+  ``ReadOnlyFileStorage/isStillAtPath`` of the reader's `fileStorage` before the rename.
 - **A recovery of the file while the reader is open**, back before a commit the reader has read, takes pages from under
   its map, which is a signal and no error: recover with no reader open.
 - **A reader opened while the writer is halfway through a commit** can be refused with ``XitDBError/invalidDatabase`` or
   ``XitDBError/truncatedDatabase``, and is never given a wrong database: open it again.
-- **On a volume the library does not map**, the reader reads by file calls, and its
-  ``ReadOnlyFileStorage/isMemoryMapped`` says so.
+- **On a volume the library does not map**, the reader reads by file calls, and ``ReadOnlyFileStorage/isMemoryMapped``,
+  asked of its `fileStorage`, says so.
 
 ### A source read through a memory map
 

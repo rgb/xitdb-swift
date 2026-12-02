@@ -123,31 +123,70 @@ import XitDBHashing
         let word: String
     }
 
-    /// The storage a server opens with its way of reading named by a word.
-    private static func storage(readingNamed word: String, in scratch: ScratchDirectory) throws -> BufferedFileStorage {
-        // A server's way of reading its file, from its configuration.
-        guard let reading = FileReading(rawValue: word) else { throw UnknownWord(word: word) }
-        // The lock follows the way of reading: a map asks for the exclusive one.
+    /// The storage a server opens with its lock and its way of reading
+    /// named by words.
+    private static func storage(
+        lockNamed lockWord: String, readingNamed readingWord: String, in scratch: ScratchDirectory
+    ) throws -> BufferedFileStorage {
+        // A server's lock and way of reading its file, from its configuration.
+        guard let lock = FileLock(rawValue: lockWord) else { throw UnknownWord(word: lockWord) }
+        guard let reading = FileReading(rawValue: readingWord) else { throw UnknownWord(word: readingWord) }
         let storage = try BufferedFileStorage(
-            path: scratch.path("main.db"), access: .create,
-            lock: reading.isThroughAMap ? .exclusive : .unlocked, reading: reading)
+            path: scratch.path("main.db"), access: .create, lock: lock, reading: reading)
         return storage
     }
 
     @Test func aChoiceReadFromText() throws {
-        for word in ["fileCalls", "memoryMap", "memoryMapReadAhead"] {
+        for (lockWord, readingWord) in [
+            ("exclusive", "fileCalls"),
+            ("exclusive", "memoryMap"),
+            ("exclusive", "memoryMapReadAhead"),
+            ("none", "fileCalls"),
+            ("shared", "fileCalls"),
+        ] {
             let scratch = ScratchDirectory()
             defer { scratch.remove() }
-            let storage = try Self.storage(readingNamed: word, in: scratch)
-            #expect(storage.requestedReading.rawValue == word)
+            let storage = try Self.storage(lockNamed: lockWord, readingNamed: readingWord, in: scratch)
+            #expect(storage.requestedReading.rawValue == readingWord)
             // A scratch folder is on this machine's own volume, which is mapped.
-            #expect(storage.isMemoryMapped == (word != "fileCalls"))
+            #expect(storage.isMemoryMapped == (readingWord != "fileCalls"))
+            // The lock is the one the word names: a second opener that asks
+            // for the exclusive lock is kept out by the storage's lock, and
+            // gets in where none was taken.
+            if lockWord == "none" {
+                _ = try ReadOnlyFileStorage(path: scratch.path("main.db"), lock: .exclusive)
+            } else {
+                #expect(throws: XitDBError.lockHeld) {
+                    try ReadOnlyFileStorage(path: scratch.path("main.db"), lock: .exclusive)
+                }
+            }
+            // The storage holds its lock until here.
+            _ = storage
         }
-        // A word that names no case is refused, as it was written.
-        let scratch = ScratchDirectory()
-        defer { scratch.remove() }
-        #expect(throws: UnknownWord(word: "MemoryMap")) { _ = try Self.storage(readingNamed: "MemoryMap", in: scratch) }
-        #expect(!scratch.has("main.db"))
+        // A word that names no case is refused where it is read, as it was
+        // written, before a file is opened: a misspelt lock is not "no lock".
+        for (lockWord, readingWord, unknown) in [
+            ("exlusive", "memoryMap", "exlusive"),
+            ("None", "fileCalls", "None"),
+            ("exclusive", "MemoryMap", "MemoryMap"),
+        ] {
+            let scratch = ScratchDirectory()
+            defer { scratch.remove() }
+            #expect(throws: UnknownWord(word: unknown)) {
+                _ = try Self.storage(lockNamed: lockWord, readingNamed: readingWord, in: scratch)
+            }
+            #expect(!scratch.has("main.db"))
+        }
+        // A map asked for without the exclusive lock is refused when the
+        // storage is opened, before the file is.
+        do {
+            let scratch = ScratchDirectory()
+            defer { scratch.remove() }
+            #expect(throws: XitDBError.memoryMapNeedsLock) {
+                _ = try Self.storage(lockNamed: "none", readingNamed: "memoryMap", in: scratch)
+            }
+            #expect(!scratch.has("main.db"))
+        }
 
         // The twelve words, as the page's table has them.
         #expect(FileAccess.allCases.map(\.rawValue) == ["readWrite", "create", "truncate"])
@@ -159,9 +198,12 @@ import XitDBHashing
         #expect(FileLock(rawValue: "none") == .unlocked)
         #expect(Durability(rawValue: "none") == .unsynced)
         #expect(FileLock(rawValue: "exclusiv") == .none)
+        // The way of reading that a lock follows, as the page has it.
+        let locks = FileReading.allCases.map { reading in reading.isThroughAMap ? FileLock.exclusive : .unlocked }
+        #expect(locks == [.unlocked, .exclusive, .exclusive])
     }
 
-    @Test func aReaderThatKeepsItsStorage() throws {
+    @Test func aReaderAsksTheStorageItsDatabaseOpened() throws {
         let scratch = ScratchDirectory()
         defer { scratch.remove() }
 
@@ -171,19 +213,25 @@ import XitDBHashing
         let history = try ArrayList<ReadWrite>(writer.rootCursor)
         try history.append(.slot(nil))
 
-        // A reader that keeps its storage, to ask it and to close it.
-        let storage = try ReadOnlyFileStorage(path: scratch.path("main.db"), reading: .memoryMap)
-        let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
-        let mapped = storage.isMemoryMapped
+        // A reader opened by its path asks the storage its database opened.
+        let database = try ReadOnlyDatabase(path: scratch.path("main.db"), reading: .memoryMap, hashing: SHA256.self)
+        let mapped = database.fileStorage?.isMemoryMapped ?? false
+        let current = try database.fileStorage?.isStillAtPath ?? true
         // A scratch folder is on this machine's own volume, which is mapped.
         #expect(mapped)
-        #expect(storage.requestedReading == .memoryMap)
-        #expect(try storage.isStillAtPath)
+        #expect(current)
+        #expect(database.fileStorage?.requestedReading == .memoryMap)
         #expect(try ArrayList(database.rootCursor).count == 1)
 
         // Closed, the storage refuses what the database comes to read.
-        #expect(storage.close())
+        #expect(database.fileStorage?.close() == true)
         #expect(throws: XitDBError.storageClosed) { try ArrayList(database.rootCursor).count }
+
+        // A reader given its storage: the database hands out that one.
+        let given = try ReadOnlyFileStorage(path: scratch.path("main.db"))
+        #expect(try ReadOnlyDatabase(opening: given, hashing: SHA256.self).fileStorage === given)
+        // Over a storage of another kind it has none.
+        #expect(try ReadOnlyDatabase(opening: writerStorage, hashing: SHA256.self).fileStorage == nil)
     }
 
     @Test func aProgramThatDecidesWhileItRunsWhetherItOnlyReads() throws {

@@ -50,9 +50,11 @@ on Apple's platforms, with the type's name and a number. A program that depends 
 imports it gets the line, with the system's words for a storage failure's number after it; the conformance to `LocalizedError`
 is there.
 
-Its ``XitDBError/kind`` says whose it is, one ``XitDBError/Kind`` for each of the five headings below, for a program that
-treats the errors of a kind alike. It is the code's ``XitDBError/Code/kind``. A case has one kind, by its commoner meaning;
-where a case has a second meaning under another heading, the text below says so and the kind does not.
+Its ``XitDBError/kind`` says whose it is, one ``XitDBError/Kind`` for each of the five headings below, for a program that treats
+the errors of a kind alike. It is the code's ``XitDBError/Code/kind``. A case has one kind, by its commoner meaning; where a
+case has a second meaning under another heading, the text below says so and the kind does not. Each heading says what such a
+program does, and ``XitDBError/Kind/commit`` is not answered as ``XitDBError/Kind/storage`` is, by trying again. A `switch` over
+the kinds keeps a `default`, as one over the errors does (below), for a kind added later.
 
 No bytes in a file can stop your program: damage that the code comes across is an error. That is not the same as noticing all
 damage. Only the trailer that ends a commit is checksummed, and the data is not, so a changed byte in a value can read back as a
@@ -115,28 +117,63 @@ the end of the last commit that verifies, and leaves the decision to recover to 
 memory storage that has to grow asks the system for the memory first, and reports a refusal this way, with `ENOMEM`. The
 commonest others are `ENOENT` for a missing file, `EACCES` for a file the process may not open as asked, `ENOSPC` for a full
 disk, and `EINVAL` for a path with a NUL byte in it and, from `XitDBFoundation`, for a URL that is no file's.
-``XitDBError/lockHeld`` is a lock asked for on a file that another opener's lock keeps out: the file is in use, and the
-opener waits and opens again, or says that a writer is running. ``XitDBError/maxSizeExceeded`` is a write that would pass a
-memory storage's limit, which is the machine's physical memory where none was named, or what an array can hold if it has
-none. Their ``XitDBError/kind`` is
-``XitDBError/Kind/storage``. A transaction that fails this way rolls back like any other, and the database is as it was: mend
-the cause and try again. A failure of the storage at the end of a commit is not of this kind, and is next.
+``XitDBError/lockHeld`` is a lock asked for on a file that another opener's lock keeps out: the file is in use, and the opener
+waits and opens again, or says that another holds it. ``XitDBError/maxSizeExceeded`` is a write that would pass a memory
+storage's limit, which is the machine's physical memory where none was named, or what an array can hold if it has none. Their
+``XitDBError/kind`` is ``XitDBError/Kind/storage``. A transaction that fails this way rolls back like any other, and the
+database is as it was: mend the cause and try again. A failure of the storage at the end of a commit is not of this kind, and is
+next.
 
 ### The end of a commit
 
-A call that commits ends by rewriting the root header, which is the commit, and syncing the storage once more. A failure of
-the storage there is no rollback, and has two cases of its own, each with the storage's error inside; their
-``XitDBError/kind`` is ``XitDBError/Kind/commit``. ``XitDBError/commitNotSynced(_:)`` is a failure of that last sync: the commit
-stands, the database reads it, and what is not known is whether it survives a crash of the system or a power loss.
-``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` is a failure of the root header's own write: the commit may stand, and
-``Database/committedSize``, once the storage reads again, says whether it does, being the size the error carries if so, and the
-size from before if not. Any other error means that the call committed nothing. Do not answer either of the two as a storage
-error is answered, by running the transaction again.
+A call that commits ends by rewriting the root header, which is the commit, and syncing the storage once more: a transaction, a
+write through a root cursor, the creation of a database, a sync onto a replica, a recovery that mends the root header, and a
+compaction, in its target. A failure of the storage there is no rollback, and has two cases of its own,
+``XitDBError/commitNotSynced(_:)`` and ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, each with the storage's error
+inside; their ``XitDBError/kind`` is ``XitDBError/Kind/commit``. Any other error comes before the commit, which was not made,
+and a transaction's database is then as it was. Neither of the two is answered as a storage error is, by running the transaction
+again: what was to be written is written, or may be.
+
+``XitDBError/commitNotSynced(_:)`` is a failure of that last sync: the commit stands, the database reads it, and the next
+transaction builds on it. What is not known is whether it survives a crash of the system or a power loss. A full copy onto a
+file ends otherwise, by giving the new file the replica's name, and there it says that the new file has the name and the
+directory could not be synced (<doc:Replication>).
+
+``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` is a failure of the root header's own write, which may have written
+none of its eight bytes, all of them, or some. Once the storage reads again, ``Database/committedSize`` settles it: the size the
+error carries, and the commit stands; the size from before, and nothing was committed; an error of the file's kind,
+``XitDBError/Kind/file``, and the root header was torn, which ``Database/recover(_:ignoringRootHeader:)`` mends
+(<doc:Recovery>). Here `database` is in a storage that fails at the end of the commit:
+
+```swift
+var written = false
+do {
+    try database.withTransaction { root in
+        try HashMap(root).put(UInt64(2), forKey: "visits")
+    }
+    written = true
+} catch XitDBError.commitNotSynced {
+    // The commit stands, and is not to be made again.
+    written = true
+} catch XitDBError.commitInDoubt(let sizeIfItStands, _) {
+    // Asked once the storage reads again: a torn root header throws here.
+    written = try database.committedSize == sizeIfItStands
+}
+```
+
+A call that hands out no database, a creation, a recovery or a compaction into a storage, is settled by opening the storage
+again, which refuses a creation that did not finish, one that creating builds over (<doc:Storage>). A full copy made in place
+whose header did not stand has a committed size of zero, which ``Database/committedSize`` refuses as it refuses a torn header,
+and recovering suits both. Two calls do more than commit, and can throw another error after a commit: a compaction into an empty
+storage creates its target with a commit of its own first (<doc:Compaction>), and a recovery opens the file it has mended
+(<doc:Recovery>).
 
 Through a ``BufferedFileStorage`` the root header's bytes go into the storage's buffer and reach the file in that last sync's
 flush. So after ``XitDBError/commitNotSynced(_:)`` the commit stands for the database that made it, which reads the buffer,
-while the file may not have it yet: a reader in another process goes on seeing the commit before it until a later flush, the
-next commit's or one the program asks for, writes the bytes.
+while the file may not have it yet: another opener of the file, as a reader in another process, goes on seeing the commit before
+it until a later flush writes the bytes, the one the next transaction makes as it begins to write, or one the program asks for.
+If the process ends before a flush passes, that commit is lost, with no crash of the system: a program flushes, with
+``BufferedFileStorage/flush()``, or commits again, before it calls the write safe from a restart.
 
 ### Your own types
 

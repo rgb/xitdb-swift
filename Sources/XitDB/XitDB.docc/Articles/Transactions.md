@@ -139,7 +139,12 @@ There is no journal and no write-ahead log. A transaction goes like this:
 6. It syncs the storage again. If this one fails, the call throws ``XitDBError/commitNotSynced(_:)``, and the commit
    stands, but it may not survive a crash or a power loss.
 
-A failure at any earlier step is thrown as it came, and nothing is committed: see <doc:Errors>.
+A failure at any earlier step is thrown as it came, and nothing is committed. The two at the end are no rollback, and
+running the transaction again answers neither: after ``XitDBError/commitNotSynced(_:)`` the transaction is committed,
+and the next builds on it; after ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` the program asks
+``Database/committedSize`` once the storage reads again, which is the size the error carries if the commit stands, and
+the size from before if it does not. <doc:Errors> says what else either can mean, and what a ``BufferedFileStorage``
+adds.
 
 So a transaction that writes nothing costs 34 bytes with an empty root, 50 with a linked array list or a sorted collection
 at the root, 178 with a hash map or set, 186 with a counted one, and 194 with an array list.
@@ -162,7 +167,7 @@ let storage = try BufferedFileStorage(
 ```
 
 A level that a program takes from its configuration is made from its word, `Durability(rawValue:)`: the three words are
-the levels' names (<doc:Storage>).
+`none`, ``Durability/unsynced``'s, and the other two levels' names (<doc:Storage>).
 
 | Level | The syncs | After a power loss | A small commit took |
 |---|---|---|---|

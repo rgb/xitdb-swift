@@ -8,7 +8,7 @@ inside your program and keeps its data in one file or in memory.
 - There is no query language and no schema. You write data structures, lists and maps and sets, nested as
   deeply as you need, and a database reads and writes them a part at a time, so it can be larger than memory.
 - There is no write-ahead log. A transaction appends to the file and then rewrites one small header, so a
-  transaction that fails leaves the database as it was.
+  transaction that fails before that rewrite leaves the database as it was.
 - Replicating a database is copying the bytes the other side lacks. Reclaiming space is compacting it into a
   new file.
 - Readers on other threads and tasks get a snapshot: a `Sendable` value that reads one commit from any task

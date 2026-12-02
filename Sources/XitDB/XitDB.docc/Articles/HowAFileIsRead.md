@@ -15,25 +15,25 @@ are file writes whichever it is, and what is read is the same.
 
 ```swift
 // A reader that reads by key, through a map the system is told is read in no order.
-// It keeps its storage, to ask it whether the map was had.
-let storage = try ReadOnlyFileStorage(path: "main.db", reading: .memoryMap)
-let database = try ReadOnlyDatabase(opening: storage, hashing: SHA256.self)
+let database = try ReadOnlyDatabase(path: "main.db", reading: .memoryMap, hashing: SHA256.self)
+// Whether the map was had is the storage's to say, which the database hands out.
+let mapped = database.fileStorage?.isMemoryMapped ?? false
 ```
 
 A program that takes the choice from its configuration turns the word into the case with `FileReading(rawValue:)`: the
 three words are the cases' names (<doc:Storage>).
 
 ``ReadOnlyFileStorage/requestedReading`` is what was asked, and ``ReadOnlyFileStorage/isMemoryMapped`` what is so: the
-storage's to say. This reader keeps its storage; one that opens its database by the path asks the storage that database
-hands out, ``ReadOnlyDatabase/fileStorage`` (<doc:Storage>). A file on a volume that is not this machine's own is read by file calls though a map was asked
-for, with no error, and `isMemoryMapped` is `false` from the start. A developer meets that first in a folder of the host
-passed into a Linux virtual machine, or into a container in one, which Linux mounts as 9p, virtiofs or FUSE (a bind
-mount on a Linux host keeps its own kind, and is mapped); the others are a network's file systems, NFS, SMB, Ceph, AFS
-and Lustre, and GFS2, a disk shared by a cluster, and on Apple's platforms any volume the system does not call local.
-What the other side of such a mount does to the file is not the library's to know. The file is mapped in parts of 64 MB
-as reads reach them, so a database takes as much address space as its file is long, and an iOS process has far less of
-that than one on macOS or Linux. `false` after `true` means partly: the system refused to map a further part, and that
-part and what follows are read by file calls.
+storage's to say, which a reader opened by its path asks of ``ReadOnlyDatabase/fileStorage``, and one given its storage
+asks of that (<doc:Storage>). A file on a volume that is not this machine's own is read by file calls though a map was
+asked for, with no error, and `isMemoryMapped` is `false` from the start. A developer meets that first in a folder of
+the host passed into a Linux virtual machine, or into a container in one, which Linux mounts as 9p, virtiofs or FUSE (a
+bind mount on a Linux host keeps its own kind, and is mapped); the others are a network's file systems, NFS, SMB, Ceph,
+AFS and Lustre, and GFS2, a disk shared by a cluster, and on Apple's platforms any volume the system does not call
+local. What the other side of such a mount does to the file is not the library's to know. The file is mapped in parts of
+64 MB as reads reach them, so a database takes as much address space as its file is long, and an iOS process has far
+less of that than one on macOS or Linux. `false` after `true` means partly: the system refused to map a further part,
+and that part and what follows are read by file calls.
 
 A storage that writes, a ``BufferedFileStorage`` or a ``FileStorage``, reads through a map only with `lock: .exclusive`,
 which says that it is the file's one writer: a map is sound only for a file that nothing else shortens. Asked for without
