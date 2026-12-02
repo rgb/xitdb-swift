@@ -89,8 +89,9 @@ public final class Database {
     /// after ``XitDBError/commitNotSynced(_:)``. It is `true` as well
     /// after ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``,
     /// whether or not the commit turns out to stand: a commit that stands
-    /// owes its sync, and for one that does not the sync costs a call and
-    /// changes nothing.
+    /// owes its sync, and for one that does not, the sync writes again the
+    /// size the database goes by, and changes nothing that the database
+    /// reads.
     ///
     /// While it is `true` after a commit that stands, the database reads
     /// that commit by the size it wrote and does not ask the storage for
@@ -625,20 +626,24 @@ public final class Database {
     /// ones from before, on Linux and on macOS; a sync asked again with
     /// nothing written then passes with the commit not on the disk.
     /// Written again, the bytes are the sync's to write. They are the
-    /// committed size of the commit this database made, which it holds
-    /// from the commit until a sync passes; after a commit in doubt, of
-    /// which it holds none, they are the bytes the storage reads. Ask the
-    /// database for this sync, and not the storage, which writes nothing
-    /// before its own. Where nothing is owed nothing is written.
+    /// committed size this database holds for the last commit it knows,
+    /// from that commit until a sync passes, which after a commit in doubt
+    /// that follows one not synced is the earlier commit's. Where it holds
+    /// none, after a commit in doubt with nothing held before it, or after
+    /// a full copy onto a file whose directory could not be synced, they
+    /// are the bytes the storage reads. Ask the database for this sync,
+    /// and not the storage, which writes nothing before its own. Where
+    /// nothing is owed nothing is written.
     ///
     /// What is asked is the storage's ``WritableStorage/sync(_:)`` after a
     /// root header. A ``FileStorage`` makes the sync its durability names,
     /// and then the sync of its directory, where a full copy onto the file
     /// has left that owed. A ``BufferedFileStorage`` flushes first, which
     /// writes a root header its buffer still holds. A ``MemoryStorage``
-    /// does nothing. At ``Durability/unsynced`` no call is made and this
-    /// returns having done nothing: it promises what a commit that
-    /// returned promises at the storage's durability, and no more.
+    /// does nothing. At ``Durability/unsynced`` no sync call is made: what
+    /// is owed is written, and a ``BufferedFileStorage`` flushes. It
+    /// promises what a commit that returned promises at the storage's
+    /// durability, and no more.
     ///
     /// When it throws, nothing has changed for this database: its commits
     /// stand, and are still not known to be on the disk. The error is the
@@ -658,8 +663,10 @@ public final class Database {
     ///   complete, and a transaction's bytes are not one.
     ///   ``XitDBError/storageFailure(errno:)`` if the storage's sync or its
     ///   flush fails, or the read or the write of the root header where a
-    ///   sync is owed; ``XitDBError/storageClosed`` if a file storage has
-    ///   been closed, and whatever a storage of the caller's own throws.
+    ///   sync is owed; ``XitDBError/endOfStream`` if, where a sync is owed
+    ///   and no size is held, the storage ends before the root header
+    ///   does; ``XitDBError/storageClosed`` if a file storage has been
+    ///   closed, and whatever a storage of the caller's own throws.
     public func sync() throws(XitDBError) {
         guard transactionStart == nil else { throw .nestedTopLevelWrite }
         if hasUnsyncedCommit { try writeTheRootHeaderAgain() }
@@ -674,7 +681,8 @@ public final class Database {
     ///
     /// Where the engine holds the size of a commit it made, that size is
     /// written, from memory: the storage is given again what it was given.
-    /// Where it holds none, after a commit in doubt, the eight bytes are
+    /// Where it holds none, after a commit in doubt, or after a full copy
+    /// onto a file whose directory could not be synced, the eight bytes are
     /// written as the storage reads them now, so that nothing is decided
     /// here that the engine does not know. Nothing the database reads
     /// changes either way. A write that fails leaves the size held; the

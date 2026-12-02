@@ -124,18 +124,26 @@ public protocol WritableStorage: AnyObject, ReadableStorage {
     /// A database calls this twice for every commit, and says which of the
     /// two it is, because they need different things. See ``SyncPoint``.
     /// It calls it once more, as after a root header, when a program asks
-    /// for ``Database/sync()``: no commit of that call's goes before it,
-    /// so a storage of your own must not take the point for a sign that
-    /// one has just been made.
+    /// for ``Database/sync()``: where a sync is owed, the root header's
+    /// eight bytes are written again just before it, and where none is,
+    /// nothing is. No commit of that call's goes before it, so a storage
+    /// of your own must not take the point for a sign that one has just
+    /// been made.
+    ///
+    /// After ``XitDBError/commitNotSynced(_:)`` a program asks
+    /// ``Database/sync()``, not this: this writes nothing again first, and
+    /// after a sync that failed it can pass with the commit not on the
+    /// disk.
     ///
     /// - Parameter point: Which of a commit's two syncs this is.
     /// - Throws: ``XitDBError/storageFailure(errno:)`` if the storage
-    ///   underneath fails. If this fails before the root header is
-    ///   rewritten, the transaction rolls back. If it fails after, the
-    ///   commit stands, and the database throws
+    ///   underneath fails. In a commit, if this fails before the root
+    ///   header is rewritten, the transaction rolls back; if it fails
+    ///   after, the commit stands, and the database throws
     ///   ``XitDBError/commitNotSynced(_:)`` with this error inside;
     ///   through a ``BufferedFileStorage`` the root header can still be in
-    ///   the buffer and not in the file.
+    ///   the buffer and not in the file. In ``Database/sync()`` the
+    ///   database throws this error as it came.
     func sync(_ point: SyncPoint) throws(XitDBError)
 }
 

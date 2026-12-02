@@ -398,11 +398,11 @@ public final class FileStorage: WritableStorage {
 
     /// Whether the directory the file's name lies in is owed a sync: a
     /// replacement gave a new file the name, and the sync of the directory
-    /// that puts the name on the disk failed. The storage's next sync
-    /// after a root header makes it, and so does the end of a later
-    /// replacement. Looked at there and nowhere on a read's or a write's
-    /// path. A storage that is closed while it owes the sync leaves the
-    /// name not known to be on the disk.
+    /// that puts the name on the disk failed. The storage asks for it
+    /// again with each sync after a root header, and at the end of a
+    /// later replacement, until one passes. Looked at there and nowhere
+    /// on a read's or a write's path. A storage that is closed while it
+    /// owes the sync leaves the name not known to be on the disk.
     private var owesItsDirectoryASync = false
 
     /// The file a replacement is to replace, as the storage had it: its
@@ -765,11 +765,10 @@ public final class FileStorage: WritableStorage {
     ///   given, or if the new file is no longer the one under the name it
     ///   was made under ("no such file"), in which cases the replacement is
     ///   still under way and ``abandonReplacement()`` ends it; or if the
-    ///   directory cannot be
-    ///   synced, in which case the new file has the name all the same and
-    ///   the replacement has ended: the directory's sync is then owed, and
-    ///   the storage makes it with its next sync after a root header
-    ///   (``sync(_:)``).
+    ///   directory cannot be synced, in which case the new file has the
+    ///   name all the same and the replacement has ended: the directory's
+    ///   sync is then owed, and the storage asks for it again with each
+    ///   sync after a root header (``sync(_:)``) until one passes.
     func commitReplacement() throws(XitDBError) {
         guard let replacement else { return }
         // The name the new file was made under must still be the new
