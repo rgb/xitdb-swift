@@ -128,7 +128,8 @@ replication.
 If a sync at the replica's committed size is interrupted, the replica stays at its last commit. What was written past that is
 ignored, and the next sync or transaction discards it, so you sync again. A sync ends as a transaction does, with the root
 header's write and a sync after it, and a failure of the storage there is thrown as a transaction's is (<doc:Errors>): after
-``XitDBError/commitNotSynced(_:)`` the bytes are committed, and the next sync starts after them, and after
+``XitDBError/commitNotSynced(_:)`` the bytes are committed, and the next sync starts after them; the storage's own error from
+the root header's write says that they are not, and the sync is made again; and after
 ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` the replica's committed size says whether they are.
 
 ```swift
@@ -153,13 +154,14 @@ last commit, and its own ``Database/replicaState``, to which the source answers 
 directory is synced, and a failure there is ``XitDBError/commitNotSynced(_:)``: the replica is the new database, and what is not
 known is whether the name survives a crash of the system or a power loss. The storage asks for that sync again with its next
 sync after a root header, until one passes: with the next sync onto the replica that brings bytes or the next transaction that
-passes, or when the program calls ``Database/sync()``. A storage closed while it owes that sync leaves the name not known to be
-on the disk. Nothing can be written again in a directory, and a program that must be certain makes the copy again. The new file
-is removed when the copy fails. One left by a process that ended is removed by the next full sync, and when the replica is next
-opened for writing with ``FileLock/exclusive``; it is the library's own file, no larger than the database, and safe to delete
-while no process has the replica open for writing. A full sync onto a file therefore needs room for the old file and the new one
-together, and a directory in which the process may create and rename a file: where it may not, the sync fails with
-``XitDBError/storageFailure(errno:)`` and the replica is as it was.
+passes, or when the program calls ``Database/sync()``. The database holds the copy as it holds any commit that was not synced: a
+``Database/sync()`` that fails on the directory again throws ``XitDBError/commitNotSynced(_:)``. A storage closed while it owes
+that sync leaves the name not known to be on the disk. Nothing can be written again in a directory, and a program that must be
+certain makes the copy again. The new file is removed when the copy fails. One left by a process that ended is removed by the
+next full sync, and when the replica is next opened for writing with ``FileLock/exclusive``; it is the library's own file, no
+larger than the database, and safe to delete while no process has the replica open for writing. A full sync onto a file
+therefore needs room for the old file and the new one together, and a directory in which the process may create and rename a
+file: where it may not, the sync fails with ``XitDBError/storageFailure(errno:)`` and the replica is as it was.
 
 The new file is given the old one's permission bits before a byte is written to it, and on Apple's platforms its access control
 list, flags and extended attributes, the mark that keeps a file out of backups among them, its data protection class, and its

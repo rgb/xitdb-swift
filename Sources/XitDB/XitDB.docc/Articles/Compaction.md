@@ -38,11 +38,11 @@ at format version 2, whatever this one's version is: see <doc:Storage>.
 
 A compaction ends with the target's commit, and a failure of the storage there is the target's, thrown as a
 transaction's is (<doc:Errors>): after ``XitDBError/commitNotSynced(_:)`` the target holds the compacted database,
-committed, though the call threw, and after ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it may, which its
-committed size settles, the storage opened again where the call handed out no database. Into an empty storage the
-compaction first creates the target, with a commit of its own that can fail the same way: what a failure leaves from
-then until the compaction's commit is an empty database, or a creation that did not finish, and a compaction into it can
-be run again.
+committed, though the call threw; the storage's own error from the root header's write says that it does not; and after
+``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it may, which its committed size settles, the storage opened
+again where the call handed out no database. Into an empty storage the compaction first creates the target, with a
+commit of its own that can fail the same way: what a failure leaves from then until the compaction's commit is an empty
+database, or a creation that did not finish, and a compaction into it can be run again.
 
 The source can be a ``SnapshotDatabase``, made over a ``Snapshot``, so that another task compacts the snapshot's commit
 while the writer goes on committing. A snapshot of one collection, made with ``Snapshot/init(_:)``, is not a whole

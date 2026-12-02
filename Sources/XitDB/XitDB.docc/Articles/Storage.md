@@ -373,8 +373,10 @@ The engine relies on these points:
 - **``WritableStorage/sync(_:)`` comes twice in every commit**, a replica's sync included, and three times in a sync at 0, which
   syncs the incoming headers before their data. ``SyncPoint`` says which it is. The data has to reach the disk before the header
   does. A failure of any of them reaches the caller of the transaction. It comes once more, at ``SyncPoint/afterRootHeader``,
-  when a program calls ``Database/sync()``: where a sync is owed the root header's eight bytes are written again just before it,
-  and where none is nothing is. So a storage must not take the point for a sign that a commit has just been made.
+  when a program calls ``Database/sync()``, after a write of the root header's eight bytes, the same bytes where nothing was
+  owed. So a storage must not take the point for a sign that a commit has just been made.
+- **After a write that threw, a read gives what the storage now holds**, and not what the write was to leave: where the write of
+  a root header throws, the database reads those eight bytes back and goes by them.
 
 Report a failure with ``XitDBError/storageFailure(errno:)``. A storage is used from one thread at a time, and it should be a class,
 which the protocol requires, since a database and its cursors share the one instance.

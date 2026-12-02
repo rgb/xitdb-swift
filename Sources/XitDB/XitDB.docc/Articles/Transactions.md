@@ -133,19 +133,22 @@ There is no journal and no write-ahead log. A transaction goes like this:
    file's ID and the trailer's position.
 4. It syncs the storage.
 5. It rewrites the committed size in the root header: eight bytes, at offset 24, or at 29 in a version 1 file (see
-   <doc:Storage>). The transaction takes effect here. If this write fails, the call throws
-   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``: the commit may stand or not, and the committed size says which
-   once the storage reads again.
+   <doc:Storage>). The transaction takes effect here. If this write fails, the database reads the eight bytes back at
+   once: the size it wrote, and the commit stands, ``XitDBError/commitNotSynced(_:)``; the size from before, and nothing
+   was committed, the storage's error as it came; neither, or no answer, and the call throws
+   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``: the commit may stand or not, and the committed size says
+   which once the storage reads again. After a commit that was not synced the database goes by that commit, as
+   <doc:Errors> says.
 6. It syncs the storage again. If this one fails, the call throws ``XitDBError/commitNotSynced(_:)``, and the commit
    stands, but it may not survive a crash or a power loss. The next commit that passes makes the sync, and
    ``Database/sync()`` asks for it again.
 
-A failure at any earlier step is thrown as it came, and nothing is committed. The two at the end are no rollback, and
-running the transaction again answers neither: after ``XitDBError/commitNotSynced(_:)`` the transaction is committed,
-and the next builds on it; after ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` the program asks
-``Database/committedSize`` once the storage reads again, which is the size the error carries if the commit stands, and
-the size from before if it does not. <doc:Errors> says what else either can mean, and what a ``BufferedFileStorage``
-adds.
+A failure at any earlier step is thrown as it came, and nothing is committed; so is a failure of step 5 that left the
+root header as it was. The two errors of a commit's end are no rollback, and running the transaction again answers
+neither: after ``XitDBError/commitNotSynced(_:)`` the transaction is committed, and the next builds on it; after
+``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` the program asks ``Database/committedSize`` once the storage
+reads again, which is the size the error carries if the commit stands, and the size from before if it does not.
+<doc:Errors> says what else either can mean, and what a ``BufferedFileStorage`` adds.
 
 So a transaction that writes nothing costs 34 bytes with an empty root, 50 with a linked array list or a sorted collection
 at the root, 178 with a hash map or set, 186 with a counted one, and 194 with an array list.

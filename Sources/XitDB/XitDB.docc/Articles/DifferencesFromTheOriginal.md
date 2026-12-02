@@ -23,9 +23,21 @@ these two are the places where the port's files match byte for byte that branch'
 `fix-findings-v4` of the fork [`rgb/xitdb`](https://github.com/rgb/xitdb/tree/fix-findings-v4), at `33ffffc`, on `88c63db`. The
 change to `writeIfEmpty` was offered to the original and declined ([issue 14](https://github.com/xit-vcs/xitdb/issues/14)): to
 its author a cursor's methods are the low-level API, and a read on every call to keep a caller from that mistake is not the
-trade wanted there. The port keeps the read, because here a cursor is the public surface, what a program holds.
+trade wanted there. The port keeps the read, because here a cursor is the public surface, what a program holds. The author's
+answer on two of the refusals below comes from the same thought: they are made in the author's ports to languages of a higher
+level, and left out of the Zig version on purpose.
 
 ### Where the original lets data be damaged
+
+The original's author makes two of the refusals below in the ports of xitdb to Java, TypeScript and Go, and has left them out of
+the Zig version on purpose, "to keep the code small": protecting people from such mistakes, in the author's words, "should only
+happen in higher-level languages where they likely expect more protection"
+([issue 13](https://github.com/xit-vcs/xitdb/issues/13)). Those ports refuse a write through a cursor of a transaction that has
+ended, and a write through a cursor into data that a freeze of the database has made immutable (in the Java port, commits
+[`944f736`](https://github.com/xit-vcs/xitdb-java/commit/944f7363320bef4987b8a01850c354d0b0e201cd) and
+[`9e66aac`](https://github.com/xit-vcs/xitdb-java/commit/9e66aac71d97411eb5568a9f6118bd473f962ace)). They do not make every
+refusal the port makes: in the Go port a write through a collection made before a join, a `Concat`, is accepted, where the port
+refuses it. So here the port differs from the Zig original, and agrees in part with its author's other ports.
 
 - **A cursor kept from an earlier transaction.** In the original, a write through it changes committed bytes in place, so an
   earlier moment changes, and if the transaction then rolls back, a committed slot can point past the end of the file. The port
@@ -107,20 +119,23 @@ trade wanted there. The port keeps the read, because here a cursor is the public
   commit.
 - **The end of a commit says which of three it was.** The original throws the storage's own error wherever a commit fails:
   before the root header's write, when nothing is committed, in that write, when the commit may stand, and in the sync after it,
-  when it stands. The port throws the storage's error as it came only before the root header's write; in that write it throws
-  ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, with the committed size the commit gives if it stands, and in the
-  sync after it ``XitDBError/commitNotSynced(_:)``, each with the storage's error inside, for a creation and a sync onto a
-  replica as for a transaction, and for its recovery, which the original does not have. A full copy onto a file, which the port
-  writes into a new file, commits by giving it the name: a failure before then is thrown as it came, and one in the directory's
-  sync after it is ``XitDBError/commitNotSynced(_:)``. The port's database has a sync of its own, ``Database/sync()``, which
-  writes the root header again where a sync is owed before it asks the storage for the sync, and says with
-  ``Database/hasUnsyncedCommit`` whether one is owed; the original's caller syncs the file it opened, or `db.core`, which writes
-  nothing again first. Until a sync after a commit passes, the port's database reads that commit by the committed size it wrote
-  and does not ask the storage for it; the original reads the root header from the storage, so where a system gives back the
-  bytes from before a sync that failed, it reads the commit before, and its next transaction cuts the later commit's bytes away.
-  See <doc:Errors>. Where the storage gives back what it was given, what is written is the same, but for a commit in doubt that
-  follows one not synced: the port goes by the earlier commit's size and cuts the one in doubt away, where the original reads
-  the root header and keeps the later commit if its root header was written.
+  when it stands. The port throws the storage's error as it came only before the root header's write; in that write it reads the
+  root header back and throws ``XitDBError/commitNotSynced(_:)`` where the commit stands, the storage's error where nothing was
+  committed, and ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, with the committed size the commit gives if it
+  stands, only where the storage cannot say; and in the sync after it ``XitDBError/commitNotSynced(_:)``, each with the
+  storage's error inside, for a creation and a sync onto a replica as for a transaction, and for its recovery, which the
+  original does not have. A full copy onto a file, which the port writes into a new file, commits by giving it the name: a
+  failure before then is thrown as it came, and one in the directory's sync after it is ``XitDBError/commitNotSynced(_:)``. The
+  port's database has a sync of its own, ``Database/sync()``, which writes the root header again before it asks the storage for
+  the sync, and says with ``Database/hasUnsyncedCommit`` whether one is owed; the original's caller syncs the file it opened, or
+  `db.core`, which writes nothing again first. Until a sync after a commit passes, the port's database reads that commit by the
+  committed size it wrote and does not ask the storage for it; the original reads the root header from the storage, so where a
+  system gives back the bytes from before a sync that failed, it reads the commit before, and its next transaction cuts the
+  later commit's bytes away. See <doc:Errors>. Where the storage gives back what it was given, what is written is the same, but
+  in one case: after a commit that was not synced, where a later commit's root header write fails and leaves neither commit's
+  size, the port writes the earlier commit's size back into the root header and then cuts the later commit's bytes; the original
+  cuts nothing, since its cut reads that torn root header first and fails on it, and its next transaction fails there too until
+  a recovery.
 - **Reading committed bytes into a writer with no buffer** panics on the original's buffered file. The port has no such writer:
   a ``ByteSink`` is handed the bytes, a part at a time.
 
