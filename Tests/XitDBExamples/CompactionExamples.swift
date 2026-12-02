@@ -39,8 +39,8 @@ import XitDBHashing
         #expect(try moment.value(forKey: "latest", as: UInt64.self) == 2)
     }
 
-    /// A server's compaction beside its writer: a storage of its own that
-    /// reads the file ahead, and the commit a snapshot pins.
+    /// A server's compaction beside its writer: a reader of its own, opened
+    /// by the path to read the file ahead, and the commit a snapshot pins.
     @Test func compactingASnapshotOfAReaderThatReadsAhead() throws {
         let scratch = ScratchDirectory()
         defer { scratch.remove() }
@@ -57,17 +57,17 @@ import XitDBHashing
 
         // The task that compacts: the file opened to be read, through a map that reads ahead,
         // and the commit a snapshot pins.
-        let source = try ReadOnlyFileStorage(path: scratch.path("main.db"), reading: .memoryMapReadAhead)
-        let reader = try ReadOnlyDatabase(opening: source, hashing: SHA256.self)
+        let reader = try ReadOnlyDatabase(
+            path: scratch.path("main.db"), reading: .memoryMapReadAhead, hashing: SHA256.self)
         let pinned = SnapshotDatabase(try reader.snapshot())
         let target = try BufferedFileStorage(path: scratch.path("compact.db"), access: .truncate)
         var offsets = MemoryOffsetMap()
         let compacted = try pinned.compact(into: target, offsetMap: &offsets)
 
-        // The reader takes no lock, so the writer's does not refuse it, and it keeps its
-        // storage to ask it the two things the page's list asks.
-        #expect(source.isMemoryMapped)
-        #expect(try source.isStillAtPath)
+        // The reader takes no lock, so the writer's does not refuse it, and the storage
+        // its database hands out answers the two things the page's list asks.
+        #expect(reader.fileStorage?.isMemoryMapped == true)
+        #expect(try reader.fileStorage?.isStillAtPath == true)
         let history = try ArrayList<ReadOnly>(compacted.rootCursor)
         #expect(try history.count == 1)
         let moment = try HashMap<ReadOnly>(history.cursor(at: 0)!)

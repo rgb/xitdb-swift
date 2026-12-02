@@ -23,7 +23,7 @@ let storage = try BufferedFileStorage(url: folder.appending(path: "project.db"),
 `XitDBError` conforms to `LocalizedError` here. Without that, an error of the library's caught as `any Error` describes itself
 to Foundation by Foundation's stock sentence, "The operation couldn't be completed" on Apple's platforms, with the type's name
 and a number. With it, `localizedDescription` is the error's own line, and for a failure of the storage the system's words for
-its number come after it:
+its number come after it, as they do after the line of an error at the end of a commit that carries one:
 
 ```swift
 do {

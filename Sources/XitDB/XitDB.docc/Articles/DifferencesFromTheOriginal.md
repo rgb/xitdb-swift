@@ -100,6 +100,14 @@ these two are the places where the port's files match byte for byte that branch'
   only the package's own code can meet this.
 - **The original syncs after every write outside a transaction**, including ones that commit nothing. The port syncs after a
   commit.
+- **The end of a commit says which of three it was.** The original throws the storage's own error wherever a commit fails: before
+  the root header's write, when nothing is committed, in that write, when the commit may stand, and in the sync after it, when it
+  stands. The port throws the storage's error as it came only before the root header's write; in that write it throws
+  ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, with the committed size the commit gives if it stands, and in the sync
+  after it ``XitDBError/commitNotSynced(_:)``, each with the storage's error inside, for a creation and a sync onto a replica as
+  for a transaction, and for its recovery, which the original does not have. A full copy onto a file, which the port writes into a
+  new file, commits by giving it the name: a failure before then is thrown as it came, and one in the directory's sync after it is
+  ``XitDBError/commitNotSynced(_:)``. See <doc:Errors>. What is written is the same.
 - **Reading committed bytes into a writer with no buffer** panics on the original's buffered file. The port has no such writer:
   a ``ByteSink`` is handed the bytes, a part at a time.
 
@@ -141,23 +149,31 @@ as it is, with no error, and what is answered from it can be wrong.
   a database without a first commit, which a creation or a full copy that did not finish leaves. The port opens such a full
   copy, and creates over such a creation, which its opening refuses: see <doc:Storage>.
 - **A lock is never waited for.** The original takes no lock itself, and the writer in its README takes an exclusive one with
-  Zig's `File.lock`, which waits while another process holds one that conflicts. A ``FileLock`` is had at once or not at all:
-  when it cannot be, opening fails with ``XitDBError/lockHeld``, an error the original has no counterpart of. Both are `flock` locks, so
-  each side's keeps out the other's, and a reader's ``FileLock/shared`` lock stands the README's writer still while it is held:
+  Zig's `File.lock`, which waits while another process holds one that conflicts. A ``FileLock`` is had at once or not at all: when
+  it cannot be, opening fails with ``XitDBError/lockHeld``, an error the original has no counterpart of. Both are `flock` locks,
+  so each side's keeps out the other's, and a reader's ``FileLock/shared`` lock stands the README's writer still while it is held:
   see <doc:Storage>.
 - **A full copy onto a file goes into a new file.** The original makes a sync at 0 in the replica's file: once the bytes offered
   begin with a header it reads, of its own hash size, and are no fewer than the smallest database has, it empties the file, so a
   copy that fails after that leaves a database without a first commit. The port's file storages write the copy into a new file
-  beside the old one, which takes the old one's name only once it is whole, so a copy that fails leaves the replica's database as
-  it was, and a reader that has the old file open goes on reading it. In memory and in a storage of your own the port copies in
-  place, as the original does, and the three conformance scripts on a copy cut short run in memory, since they go by what a copy
-  in place leaves: see <doc:Replication>.
+  beside the old one, which takes the old one's name only once it is whole, so a copy that fails before then leaves the replica's
+  database as it was, and a reader that has the old file open goes on reading it. In memory and in a storage of your own the port
+  copies in place, as the original does, and the three conformance scripts on a copy cut short run in memory, since they go by
+  what a copy in place leaves: see <doc:Replication>.
 
 - **The original has no memory map**: it reads its file by file calls. The port's file storages can read through one, asked for
   with `reading:` (see <doc:HowAFileIsRead>), and read the same bytes either way. What the map changes is what a file cut by
   something else does to a reader. A cut found when the root is read is ``XitDBError/truncatedDatabase`` either way, by the
   length that reading asks of the system; a cut below the committed size made after that reading, under a read through the map,
   ends the process, where a file call would have given an error.
+- **A transaction reads the root header once as it begins.** The original reads it twice, for the transaction's root and for the
+  committed size it cuts the storage back to, and its `runContext`, the original's ``Database/withTransaction(_:)``, reads it a
+  third time first, to make the root cursor it begins from, which keeps a failure to itself. So `runContext` asks a storage that
+  has stopped reading three times for one refusal, the third to cut what the failed begin might have left. The port reads it once,
+  for the root and the cut alike, and its ``Database/withTransaction(_:)`` makes its root cursor without a read; a cursor from
+  ``Database/rootCursor`` reads it when it is made, as the original's does. Where a begin fails the port cuts nothing, since it
+  wrote nothing: a tail that an earlier failure left past the committed size is cut by the next transaction that begins, where the
+  original cuts it at the failed begin if the storage reads again by then. What is written is the same.
 
 ### The same as the original
 

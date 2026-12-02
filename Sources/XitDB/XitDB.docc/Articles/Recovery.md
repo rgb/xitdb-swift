@@ -21,9 +21,10 @@ and 639, 1,027 and 1,415 (one moment each).
 - **Sound.** The committed size is inside the file and ends at a trailer that verifies. The file opens. Bytes past the committed
   size, if there are any, are what an unfinished transaction left, and the next transaction discards them.
 - **Damaged in its size.** The size is not zero, and is past the end of the file, smaller than a database can be, or not at a
-  trailer that verifies, as when the root header's own write was torn. Opening throws
-  ``XitDBError/untrustedRootHeader(lastVerified:)``, and `lastVerified` is where the last trailer that verifies ends: 1,415 here,
-  as nothing else is wrong.
+  trailer that verifies, as when the root header's own write was torn: by a power loss, or by a storage that failed in that
+  write, which the call that was committing threw as ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` (<doc:Errors>).
+  Opening throws ``XitDBError/untrustedRootHeader(lastVerified:)``, and `lastVerified` is where the last trailer that verifies
+  ends: 1,415 here, as nothing else is wrong.
 - **Zero.** A committed size of zero is not taken for damage. A file longer than a new database whose size is zero opens,
   whatever left it so, as a database without a first commit, in which nothing can be read: that is what a full copy that did
   not finish can leave (see the last section). If it happens to a database that had commits,
@@ -87,6 +88,10 @@ What to know before calling it:
 - **It takes a storage that can be written**, since it mends the root header and cuts what follows the commit it goes to.
   A file opened to be read, a ``ReadOnlyFileStorage``, is none, and asking for its recovery does not compile: open the
   file with ``BufferedFileStorage`` or ``FileStorage`` to recover it.
+- **It ends as a commit does** where it writes the committed size: a failure of the storage in that write is
+  ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, and in the sync after it ``XitDBError/commitNotSynced(_:)``, after
+  which the file is recovered, and is to be opened again (<doc:Errors>). The database it then opens reads the file afresh, so a
+  storage that fails there throws its own error after the file was mended.
 - **It refuses a file with no commit to go back to**, with ``XitDBError/invalidDatabase``, or ``XitDBError/endOfStream`` if the
   storage is too short for a header, and leaves the storage as it was.
 
@@ -111,15 +116,16 @@ data it ends, and recovering keeps that commit with whatever the missing bytes r
 
 A sync at 0 checks the source's database header, and that the count holds a database, before it touches the replica, and one
 that fails there leaves the replica as it was. On a file it goes on into a new file, which takes the replica's name only once it
-is whole, so a sync that fails later leaves the replica's database as it was too, and there is nothing to recover (see
-<doc:Replication>). In memory, and in a storage of your own, it empties the replica and writes the source's file from its start,
-as the original does, so one that fails partway leaves the start of the source's file: a database without a first commit, whose
-committed size is zero. A file that the original, or a version of this package up to 0.5.1, was syncing in place is left so too.
-A sync from a ``ByteSource`` writes the data after the headers in blocks of 4,096 bytes, each once all of it has arrived, so
-what is left ends where the last whole block does; one from an array leaves all it was given. If that is longer than a new
-database, it opens, and there are two ways on. Its ``Database/replicaState`` is a size of zero and a checksum of zero, to which
-the source answers 0, so the next sync replaces it whole. Or, if what is left reaches past the end of one of the source's
-commits, it holds that commit whole, and recovering keeps the last such commit. The source can then send only the rest:
+is whole, so a sync that fails before then leaves the replica's database as it was too, and there is nothing to recover; once it
+has the name, a failure is ``XitDBError/commitNotSynced(_:)``, and the replica is the new database (see <doc:Replication>). In
+memory, and in a storage of your own, it empties the replica and writes the source's file from its start, as the original does,
+so one that fails partway leaves the start of the source's file: a database without a first commit, whose committed size is
+zero. A file that the original, or a version of this package up to 0.5.1, was syncing in place is left so too. A sync from a
+``ByteSource`` writes the data after the headers in blocks of 4,096 bytes, each once all of it has arrived, so what is left ends
+where the last whole block does; one from an array leaves all it was given. If that is longer than a new database, it opens, and
+there are two ways on. Its ``Database/replicaState`` is a size of zero and a checksum of zero, to which the source answers 0, so
+the next sync replaces it whole. Or, if what is left reaches past the end of one of the source's commits, it holds that commit
+whole, and recovering keeps the last such commit. The source can then send only the rest:
 
 ```swift
 // What arrived holds the source's earlier commits. Keep the last of them.
