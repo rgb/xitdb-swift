@@ -623,6 +623,106 @@ import XitDBHashing
         #expect(try Self.number(in: reopened) == 4)
     }
 
+    /// A buffered storage can leave a commit in doubt in two ways, though
+    /// it takes the root header's eight bytes into its window. The first:
+    /// once the bytes are in the window its write asks the file's length,
+    /// and if that fails the write throws, with the header in the window.
+    /// The commit then stands for the database that made it, as the size
+    /// the error carries says when the committed size is read; another
+    /// opener of the file sees the commit before it until a flush.
+    @Test func aBufferedCommitIsInDoubtWhereTheFilesLengthFailsAfterTheBytesAreInTheWindow() throws {
+        final class Lengths {
+            var asked = 0
+            var failsAt = 0
+        }
+        /// A buffered storage on a new file whose asks of the file's length
+        /// are counted and can be made to fail, and its database with 1
+        /// under "n".
+        func database(at path: String, _ lengths: Lengths) throws -> (Database, BufferedFileStorage) {
+            var calls = FileCalls()
+            calls.length = { (descriptor: Int32) throws(XitDBError) -> UInt64 in
+                lengths.asked += 1
+                if lengths.asked == lengths.failsAt { throw .storageFailure(errno: EIO) }
+                return try Platform.fileLength(descriptor)
+            }
+            let file = try FileStorage(
+                path: path, access: .create, durability: .unsynced, reading: .fileCalls,
+                segmentSize: FileStorage.defaultSegmentSize, calls: calls)
+            let storage = BufferedFileStorage(file)
+            let database = try Database(creating: storage, hashing: SHA256.self)
+            try database.withTransaction { root in try HashMap(root).put(UInt64(1), forKey: "n") }
+            return (database, storage)
+        }
+
+        // The asks of a transaction that passes, on a twin: the last is the
+        // one a write makes once the root header's bytes are in the window.
+        let twinDirectory = try TemporaryDirectory()
+        let twinLengths = Lengths()
+        let (twin, _) = try database(at: twinDirectory.path(), twinLengths)
+        twinLengths.asked = 0
+        #expect(Self.errorOfTheTransaction(twin) == nil)
+        let asks = twinLengths.asked
+        try #require(asks > 1)
+        let after = try twin.committedSize
+
+        let directory = try TemporaryDirectory()
+        let path = directory.path()
+        let lengths = Lengths()
+        let (subject, storage) = try database(at: path, lengths)
+        let before = try subject.committedSize
+        (lengths.asked, lengths.failsAt) = (0, asks)
+        #expect(
+            Self.errorOfTheTransaction(subject)
+                == .commitInDoubt(committedSizeIfItStands: after, .storageFailure(errno: EIO)))
+        lengths.failsAt = 0
+
+        // Settled by the committed size: it stands, for this database.
+        #expect(try subject.committedSize == after)
+        #expect(try Self.number(in: subject) == 2)
+        // The file does not have it yet, and has it after a flush.
+        #expect(try Self.inTheFile(at: path) == (1, before))
+        try storage.flush()
+        #expect(try Self.inTheFile(at: path) == (2, after))
+    }
+
+    /// The second: with a buffer limit below eight bytes the root header
+    /// does not fit the window and is written straight to the file, as a
+    /// plain file storage writes it, so a failure of that write is the
+    /// commit in doubt.
+    @Test func aBufferedCommitIsInDoubtWhereTheBufferLimitIsBelowEightBytes() throws {
+        let directory = try TemporaryDirectory()
+        let path = directory.path()
+        let failing = Switch()
+        var calls = FileCalls()
+        calls.write = { (descriptor: Int32, bytes: Span<UInt8>, offset: UInt64) throws(XitDBError) in
+            if failing.failsTheRootHeader, offset == failing.rootHeaderPosition { throw .storageFailure(errno: EIO) }
+            try Platform.writeFile(descriptor, bytes, at: offset)
+        }
+        let file = try FileStorage(
+            path: path, access: .create, durability: .unsynced, reading: .fileCalls,
+            segmentSize: FileStorage.defaultSegmentSize, calls: calls)
+        let database = try Database(creating: BufferedFileStorage(file, bufferLimit: 7), hashing: SHA256.self)
+        failing.rootHeaderPosition = database.header.fileSizePosition
+        try database.withTransaction { root in try HashMap(root).put(UInt64(1), forKey: "n") }
+        let before = try database.committedSize
+
+        failing.failsTheRootHeader = true
+        let doubt = Self.errorOfTheTransaction(database)
+        failing.failsTheRootHeader = false
+        guard case .commitInDoubt(let ifItStands, let inside)? = doubt else {
+            Issue.record("expected a commit in doubt, got \(String(describing: doubt))")
+            return
+        }
+        #expect(inside == .storageFailure(errno: EIO))
+        #expect(ifItStands > before)
+        // None of the eight bytes was written: it does not stand.
+        #expect(try database.committedSize == before)
+        #expect(try Self.number(in: database) == 1)
+        #expect(try Self.inTheFile(at: path) == (1, before))
+        #expect(Self.errorOfTheTransaction(database) == nil)
+        #expect(try Self.inTheFile(at: path).number == 2)
+    }
+
     /// Through a plain file storage the root header's write goes to the
     /// file, so its failure is the commit in doubt, and the second sync's
     /// failure finds the header in the file: a second reader sees the
