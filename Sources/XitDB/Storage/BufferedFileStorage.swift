@@ -405,7 +405,9 @@ public final class BufferedFileStorage: WritableStorage {
     }
 
     /// Flushes, then asks the operating system to put the file's data on the
-    /// disk, as far as the file storage's durability level calls for.
+    /// disk, as far as the file storage's durability level calls for; after
+    /// a root header, with the sync of the file's directory where a full
+    /// copy onto the file has left one owed (``FileStorage/sync(_:)``).
     ///
     /// - Parameter point: Which of a commit's two syncs this is.
     /// - Throws: ``XitDBError/storageFailure(errno:)`` if flushing or syncing

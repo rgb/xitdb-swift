@@ -396,6 +396,15 @@ public final class FileStorage: WritableStorage {
     /// replace, until it ends one way or the other.
     private var replacement: Replacement?
 
+    /// Whether the directory the file's name lies in is owed a sync: a
+    /// replacement gave a new file the name, and the sync of the directory
+    /// that puts the name on the disk failed. The storage's next sync
+    /// after a root header makes it, and so does the end of a later
+    /// replacement. Looked at there and nowhere on a read's or a write's
+    /// path. A storage that is closed while it owes the sync leaves the
+    /// name not known to be on the disk.
+    private var owesItsDirectoryASync = false
+
     /// The file a replacement is to replace, as the storage had it: its
     /// descriptor, its map, and what its snapshots were given.
     private struct Replacement {
@@ -758,7 +767,9 @@ public final class FileStorage: WritableStorage {
     ///   still under way and ``abandonReplacement()`` ends it; or if the
     ///   directory cannot be
     ///   synced, in which case the new file has the name all the same and
-    ///   the replacement has ended.
+    ///   the replacement has ended: the directory's sync is then owed, and
+    ///   the storage makes it with its next sync after a root header
+    ///   (``sync(_:)``).
     func commitReplacement() throws(XitDBError) {
         guard let replacement else { return }
         // The name the new file was made under must still be the new
@@ -775,16 +786,30 @@ public final class FileStorage: WritableStorage {
         defer {
             if lock != .unlocked { Platform.unlockFile(replacement.old.rawValue) }
         }
+        try syncTheDirectory()
+    }
+
+    /// Syncs the directory the file's name lies in, as the storage's
+    /// durability asks after a root header, and keeps in
+    /// ``owesItsDirectoryASync`` whether that sync is still to be made: it
+    /// is after a failure, and no longer once the sync has passed, or
+    /// where the durability asks for none.
+    ///
+    /// - Throws: ``XitDBError/storageFailure(errno:)`` if the directory
+    ///   cannot be synced.
+    private func syncTheDirectory() throws(XitDBError) {
         let order = Self.syncOrder(durability, .afterRootHeader)
         for index in order.indices {
-            guard let call = order[index] else { return }
+            guard let call = order[index] else { break }
             let error = calls.syncDirectory(realPath, call)
-            if error == 0 { return }
+            if error == 0 { break }
             let isLast = index + 1 == order.count || order[index + 1] == nil
             if isLast || !Platform.isUnsupported(error) {
+                owesItsDirectoryASync = true
                 throw .storageFailure(errno: error)
             }
         }
+        owesItsDirectoryASync = false
     }
 
     /// Ends a replacement by going back to the old file, which is as it
@@ -1333,8 +1358,16 @@ public final class FileStorage: WritableStorage {
     /// Asks the operating system to put the file's data on the disk, as far
     /// as ``durability`` calls for.
     ///
+    /// After a root header it also syncs the directory the file's name
+    /// lies in, if that sync is owed: a full copy onto the file gives a new
+    /// file the name and then syncs the directory, and where that sync
+    /// failed the name is not known to be on the disk. The file is synced
+    /// first; the directory's sync is asked for until it passes, and then
+    /// no more.
+    ///
     /// - Parameter point: Which of a commit's two syncs this is.
-    /// - Throws: ``XitDBError/storageFailure(errno:)`` if the sync fails;
+    /// - Throws: ``XitDBError/storageFailure(errno:)`` if the sync fails, the
+    ///   file's or an owed one of the directory;
     ///   ``XitDBError/storageClosed`` after ``close()``.
     public func sync(_ point: SyncPoint) throws(XitDBError) {
         if isClosed { throw .storageClosed }
@@ -1344,9 +1377,9 @@ public final class FileStorage: WritableStorage {
         }
         let order = Self.syncOrder(durability, point)
         for index in order.indices {
-            guard let call = order[index] else { return }
+            guard let call = order[index] else { break }
             let error = calls.sync(descriptor.rawValue, call)
-            if error == 0 { return }
+            if error == 0 { break }
             // A volume that does not offer this kind of sync gets the next
             // call in the order. Any other error is a real failure, and so
             // is running out of calls to try.
@@ -1354,6 +1387,9 @@ public final class FileStorage: WritableStorage {
             if isLast || !Platform.isUnsupported(error) {
                 throw .storageFailure(errno: error)
             }
+        }
+        if owesItsDirectoryASync, case .afterRootHeader = point {
+            try syncTheDirectory()
         }
     }
 
