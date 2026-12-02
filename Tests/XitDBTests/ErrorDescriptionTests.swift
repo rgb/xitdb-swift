@@ -209,7 +209,7 @@ struct CarriedForDescription: Error {
         ),
         (
             .commitNotSynced(.storageFailure(errno: 5)), "commitNotSynced(storageFailure(errno: 5))", .commit,
-            "the commit stands, but the sync after it failed: the storage failed with system error 5"
+            "the commit stands, and is not known to be on the disk: the storage failed with system error 5"
         ),
         (
             .commitInDoubt(committedSizeIfItStands: 4096, .storageFailure(errno: 5)),

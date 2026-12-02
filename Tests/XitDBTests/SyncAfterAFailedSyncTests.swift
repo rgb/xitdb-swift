@@ -28,6 +28,38 @@ final class SystemLikeStorage: WritableStorage {
     /// The bytes of memory that are owed to the disk.
     private var owed: [Range<Int>] = []
 
+    /// A storage that starts with these bytes, in memory and on the disk.
+    init(bytes: [UInt8] = []) {
+        memory = bytes
+        disk = bytes
+    }
+
+    /// A write at the offset this storage watches, which a test sets to
+    /// where a root header's committed size is, or a cut, in the order
+    /// they were asked for.
+    enum Asked: Equatable {
+        /// A write of eight bytes there, as the number they are, and how
+        /// many of them it wrote if it failed, or `nil` if it passed.
+        case headerWrite(UInt64, kept: Int?)
+        case cut(to: UInt64)
+    }
+
+    /// The offset whose writes are recorded and can be made to fail.
+    var watchedOffset: UInt64?
+    /// What was asked there, and every cut.
+    var asked: [Asked] = []
+    /// The writes at the watched offset that pass before any fails.
+    var passingWritesThereFirst = 0
+    /// What becomes of the writes there after those, in order: each fails
+    /// having written this many of its bytes. Once the list is empty,
+    /// writes there pass again.
+    var failuresOfWritesThere: [Int] = []
+    /// The offset at which a read fails.
+    var failsReadsAt: UInt64?
+    /// Whether reads at the watched offset fail from the first write there
+    /// that fails: a storage that cannot say what such a write left.
+    var readsThereFailAfterAFailedWrite = false
+
     /// Whether a sync after a root header fails.
     var failsTheSyncAfterARootHeader = false
     /// Whether a sync that fails also throws away what it could not
@@ -39,6 +71,7 @@ final class SystemLikeStorage: WritableStorage {
     private(set) var syncs = 0
 
     func read(into buffer: inout MutableSpan<UInt8>, range: Range<Int>, at offset: UInt64) throws(XitDBError) -> Int {
+        if offset == failsReadsAt { throw Self.failure }
         guard offset < UInt64(memory.count) else { return 0 }
         let start = Int(offset)
         let count = min(range.count, memory.count - start)
@@ -53,19 +86,40 @@ final class SystemLikeStorage: WritableStorage {
     func write(_ bytes: Span<UInt8>, at offset: UInt64) throws(XitDBError) {
         guard bytes.count > 0 else { return }
         if offset == failsWritesAt { throw Self.failure }
+        // A write at the watched offset: recorded, and, if its turn has
+        // come, cut short after so many bytes.
+        var kept: Int?
+        if offset == watchedOffset {
+            if passingWritesThereFirst > 0 {
+                passingWritesThereFirst -= 1
+            } else if !failuresOfWritesThere.isEmpty {
+                kept = min(failuresOfWritesThere.removeFirst(), bytes.count)
+            }
+            var number: UInt64 = 0
+            for index in 0..<bytes.count {
+                number = number << 8 | UInt64(bytes[index])
+            }
+            asked.append(.headerWrite(number, kept: kept))
+        }
+        let count = kept ?? bytes.count
         let start = Int(offset)
-        let end = start + bytes.count
+        let end = start + count
         if end > memory.count {
             memory.append(contentsOf: [UInt8](repeating: 0, count: end - memory.count))
         }
-        for index in 0..<bytes.count {
+        for index in 0..<count {
             memory[start + index] = bytes[index]
         }
-        owed.append(start..<end)
+        if count > 0 { owed.append(start..<end) }
+        if kept != nil {
+            if readsThereFailAfterAFailedWrite { failsReadsAt = offset }
+            throw Self.failure
+        }
     }
 
     func truncate(to length: UInt64) throws(XitDBError) {
         guard length <= UInt64(memory.count) else { throw .invalidLength }
+        asked.append(.cut(to: length))
         memory.removeLast(memory.count - Int(length))
         owed = owed.compactMap { range in
             let clamped = range.clamped(to: 0..<memory.count)

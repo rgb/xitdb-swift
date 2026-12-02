@@ -26,8 +26,10 @@
 /// directory. Two cases say that the failure came there:
 /// ``commitNotSynced(_:)``, after which the commit stands, and
 /// ``commitInDoubt(committedSizeIfItStands:_:)``, after which it may. Any
-/// other error comes before the call's commit, which was not made, and a
-/// transaction's database is then as it was. A compaction into an empty
+/// other error says that the call's commit was not made, and a
+/// transaction's database is then as it was: it came before the root
+/// header's write, or from that write where the storage, read back at
+/// once, has the root header from before. A compaction into an empty
 /// storage commits the target's creation first, and a recovery opens the
 /// file it has mended: either can throw another error after a commit.
 ///
@@ -436,22 +438,28 @@ public enum XitDBError: Error, Sendable {
     /// as on a volume that has no locks, still is.
     case lockHeld
 
-    /// A call committed, and the sync that follows the commit failed: the
-    /// commit stands, and is not known to be on the disk.
+    /// A call committed, and the commit is not known to be on the disk: the
+    /// sync that follows a commit failed, or was never made.
     ///
     /// A commit is made by rewriting the root header, and then the storage
     /// is synced once more, so that the header itself reaches the disk.
     /// This is that sync's failure, with the storage's own error inside.
+    /// It is also the failure of the root header's own write where the
+    /// storage, read back at once, has the header that was written: the
+    /// commit stands then too, and no sync followed it.
+    ///
     /// The database is not as it was: what the transaction wrote is
     /// committed, this database reads it, and the next transaction builds
     /// on it. Do not run the transaction again. What is not known is
     /// whether the commit survives a crash of the system or a power loss,
-    /// as it is never known at ``Durability/unsynced``. The next commit
-    /// that passes settles that for this one too: a sync is of the file
-    /// and not of one commit's bytes, so the later commit's syncs take the
-    /// earlier commit's bytes with them. A program with nothing more to
-    /// commit asks the storage for that sync itself, with
-    /// ``WritableStorage/sync(_:)`` and ``SyncPoint/afterRootHeader``.
+    /// as it is never known at ``Durability/unsynced``. The database holds
+    /// the commit, by the size it wrote, until a sync has passed, whatever
+    /// the system does with the root header's bytes meanwhile; another
+    /// opener of the file reads the file (``Database/hasUnsyncedCommit``).
+    /// The next commit that passes settles it for this one too: it writes
+    /// the root header anew and syncs. A program with nothing more to
+    /// commit asks the database for that sync, with ``Database/sync()``,
+    /// and not the storage, whose own sync writes nothing again first.
     ///
     /// Through a ``BufferedFileStorage`` it says one thing more. The root
     /// header's eight bytes go into the storage's buffer and reach the
@@ -482,20 +490,30 @@ public enum XitDBError: Error, Sendable {
     /// threw. A body that writes to a second database catches that
     /// database's errors.
     ///
-    /// - Parameter error: What the storage's sync threw: from the
-    ///   library's file storages ``storageFailure(errno:)``, or
-    ///   ``storageClosed``.
+    /// - Parameter error: What the storage's sync threw, or its write of
+    ///   the root header: from the library's file storages
+    ///   ``storageFailure(errno:)``, or ``storageClosed``.
     indirect case commitNotSynced(XitDBError)
 
     /// The storage failed while a commit's root header was being written,
-    /// so it is not known whether the commit stands.
+    /// and could not say afterwards what it holds: it is not known whether
+    /// the commit stands.
     ///
     /// The root header's write is the commit: eight bytes, the committed
     /// size. The storage threw from that write, and may have written none
-    /// of the eight, all of them, or some. The storage's own error is
-    /// inside, and `committedSizeIfItStands` is the size the database has
-    /// if the commit stands. When the storage reads again, the committed
-    /// size settles it:
+    /// of the eight, all of them, or some. The database reads the eight
+    /// bytes back at once, and where they answer, another error says so:
+    /// the size written, and the commit stands, which is
+    /// ``commitNotSynced(_:)``; the size from before, and nothing was
+    /// committed, which is the storage's error as it came. This case is
+    /// what is left: the storage could not be read, or has neither size,
+    /// as a write torn in the middle leaves. A recovery throws it also
+    /// where the storage has anything but the size written, since the root
+    /// header before a recovery is the one to be mended.
+    ///
+    /// The storage's own error is inside, and `committedSizeIfItStands` is
+    /// the size the database has if the commit stands. When the storage
+    /// reads again, the committed size settles it:
     ///
     /// - ``Database/committedSize`` gives that size: the commit stands, as
     ///   after ``commitNotSynced(_:)``.
@@ -504,16 +522,26 @@ public enum XitDBError: Error, Sendable {
     /// - It throws: the header was torn. ``Database/recover(_:ignoringRootHeader:)``
     ///   brings the file back to a commit that verifies.
     ///
-    /// A ``FileStorage`` writes the header straight to its file, and
-    /// throws this if that write fails. A ``BufferedFileStorage`` takes
-    /// the eight bytes into its buffer, and throws this only where asking
-    /// the file's length after them fails, or where its buffer limit is
-    /// below eight bytes: in the first the bytes are in the buffer and the
-    /// commit stands for this database, as its committed size says, and in
-    /// the second the header is written straight to the file, as a file
-    /// storage writes it. See ``commitNotSynced(_:)`` for what a buffered
-    /// storage's second sync's failure means. A ``MemoryStorage`` writes
-    /// the bytes into bytes it already holds, and never throws this.
+    /// Where the database holds an earlier commit that is not synced, it
+    /// goes by that commit and not by the storage: it writes that commit's
+    /// size back into the root header at once, before it cuts anything,
+    /// and where that write passes, the later commit was not made and the
+    /// storage's error is thrown as it came. This case is thrown there
+    /// only where that write fails too. ``Database/committedSize`` then
+    /// gives the earlier commit's size: for this database the later commit
+    /// was not made, nothing of it is cut until the root header has been
+    /// written again, by the next transaction or ``Database/sync()``, and
+    /// until then another opener of the storage can find the later commit.
+    ///
+    /// A ``FileStorage`` writes the header straight to its file. A
+    /// ``BufferedFileStorage`` takes the eight bytes into its buffer, where
+    /// they are read back, so that a write of it that throws once they are
+    /// there is a commit that stands; it throws this only where its buffer
+    /// limit is below eight bytes and the header is written straight to
+    /// the file, as a file storage writes it. See ``commitNotSynced(_:)``
+    /// for what a buffered storage's second sync's failure means. A
+    /// ``MemoryStorage`` writes the bytes into bytes it already holds, and
+    /// never throws this.
     ///
     /// The calls that can throw it are those of ``commitNotSynced(_:)``,
     /// and it is as much about the database whose call threw it. A sync

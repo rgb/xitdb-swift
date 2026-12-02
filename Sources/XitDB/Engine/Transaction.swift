@@ -60,6 +60,9 @@ extension Database {
     ) throws(Failure) -> SlotPointer {
         let root: Slot
         let scratchPosition: UInt64
+        // The committed size the transaction begins from, which its commit
+        // writes the root header over.
+        let committedBefore: UInt64
         do throws(XitDBError) {
             // The root header is read once, for the root and for the
             // committed size that the storage is cut back to. Zig reads it
@@ -68,6 +71,7 @@ extension Database {
             // reading gives both what the two gave.
             let header = try reader.rootHeader()
             root = header.root
+            committedBefore = header.fileSize
 
             // Initialising a root that is already initialised is free, so
             // that a collection can be wrapped around a root cursor without
@@ -94,13 +98,16 @@ extension Database {
 
         // Everything from here to the commit is the transaction: an error
         // that leaves it means it did not commit, which the cursors made in
-        // it must know.
+        // it must know. But for one: the root header's write threw, and
+        // the storage reads the commit all the same. That transaction
+        // committed, which the count of commits says.
+        let commitsBefore = commitCount
         do throws(Failure) {
             return try runTransaction(
-                path, root: root, scratchPosition: scratchPosition, frozenAt: frozenAt, lift: lift,
-                callback: callback)
+                path, root: root, scratchPosition: scratchPosition, committedBefore: committedBefore,
+                frozenAt: frozenAt, lift: lift, callback: callback)
         } catch {
-            recordFailedTransaction()
+            if commitCount == commitsBefore { recordFailedTransaction() }
             throw error
         }
     }
@@ -109,6 +116,7 @@ extension Database {
         _ path: Span<PathPart>,
         root: Slot,
         scratchPosition: UInt64,
+        committedBefore: UInt64,
         frozenAt: UInt64,
         lift: (XitDBError) -> Failure,
         callback: (inout SlotPointer) throws(Failure) -> Void
@@ -138,7 +146,7 @@ extension Database {
 
             // The copy now holds the new root, so commit it.
             let nextRoot = try reader.slot(at: scratchPosition)
-            try commitRoot(nextRoot, commitID: nextCommitID())
+            try commitRoot(nextRoot, commitID: nextCommitID(), over: committedBefore)
 
             // A path that ends at the root, such as an init or a write,
             // gives back a root cursor, which can be used for later

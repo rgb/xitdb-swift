@@ -88,10 +88,11 @@ public final class Database {
     /// is `false` after every call that committed and returned, and `true`
     /// after ``XitDBError/commitNotSynced(_:)``. It is `true` as well
     /// after ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``,
-    /// whether or not the commit turns out to stand: a commit that stands
-    /// owes its sync, and for one that does not, the sync writes again the
-    /// size the database goes by, and changes nothing that the database
-    /// reads.
+    /// whether or not the commit turns out to stand, and after a storage's
+    /// error from a root header's write that committed nothing: a commit
+    /// that stands owes its sync, and where none was made, the root header
+    /// was written to all the same, and the sync writes again the size
+    /// the database goes by, and changes nothing that the database reads.
     ///
     /// While it is `true` after a commit that stands, the database reads
     /// that commit by the size it wrote and does not ask the storage for
@@ -291,18 +292,22 @@ public final class Database {
     ///   database with another hash size, which is left as it is; and
     ///   ``XitDBError/storageFailure(errno:)`` if the storage fails. A
     ///   creation ends with the database's first commit, of an empty root,
-    ///   so a failure at the end of it is
+    ///   and where the write of its root header throws, the root header
+    ///   is read back at once. So a failure at the end of it is
     ///   ``XitDBError/commitNotSynced(_:)``, after which the storage holds
-    ///   the new database, to be opened, or
-    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, after
-    ///   which it holds that or a creation that did not finish, which the
-    ///   next creation creates over and
-    ///   ``recover(_:ignoringRootHeader:)`` finishes. A write of the root
-    ///   header that is cut short leaves the second, since a new
-    ///   database's committed size has only its last byte other than
-    ///   zero. A storage that leaves the size neither zero nor whole
-    ///   leaves what creating refuses with ``XitDBError/storageNotEmpty``
-    ///   and a recovery finishes too.
+    ///   the new database, to be opened: the sync after the root header
+    ///   failed, or the root header's write threw and the storage has it
+    ///   whole all the same. Where that write threw and the storage has
+    ///   the root header still empty, the storage's error is thrown as it
+    ///   came, and the storage holds a creation that did not finish, which
+    ///   the next creation creates over and
+    ///   ``recover(_:ignoringRootHeader:)`` finishes; a write of the root
+    ///   header that is cut short leaves that, since a new database's
+    ///   committed size has only its last byte other than zero.
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` is left
+    ///   for a storage that cannot be read back, or that leaves the size
+    ///   neither zero nor whole, which is what creating refuses with
+    ///   ``XitDBError/storageNotEmpty`` and a recovery finishes too.
     public convenience init(
         creating storage: any WritableStorage,
         hashSize: Int,
@@ -555,7 +560,7 @@ public final class Database {
         try writeEmptyRootHeader()
         // The first commit's ID is zero, so a new database's bytes
         // depend only on its header.
-        try commitRoot(Slot(), commitID: 0)
+        try commitRoot(Slot(), commitID: 0, over: 0)
         try syncAfterTheRootHeader()
     }
 
@@ -693,17 +698,15 @@ public final class Database {
     /// - Throws: The storage's error as it came; `endOfStream` if the
     ///   storage ends before the root header does.
     private func writeTheRootHeaderAgain() throws(XitDBError) {
-        var bytes = InlineArray<8, UInt8>(repeating: 0)
         if let held = heldCommittedSize {
-            bytes = InlineArray<8, UInt8> { (output: inout OutputSpan<UInt8>) in
-                output.appendBigEndian(held)
-            }
+            try writeCommittedSize(held)
         } else {
+            var bytes = InlineArray<8, UInt8>(repeating: 0)
             var span = bytes.mutableSpan
             let read = try storage.read(into: &span, at: header.fileSizePosition)
             guard read == 8 else { throw .endOfStream }
+            try storage.write(bytes.span, at: header.fileSizePosition)
         }
-        try storage.write(bytes.span, at: header.fileSizePosition)
     }
 
     /// Makes everything the transaction in progress has written so far
@@ -861,39 +864,118 @@ public final class Database {
     /// version 1 file the copy of the root slot before them is left as it
     /// is.
     ///
-    /// This is the commit, so a failure of the write itself leaves it in
-    /// doubt: the storage may have written none of the eight bytes, all
-    /// or some.
+    /// This is the commit, in place: the storage's bytes are the database
+    /// a reader sees. From here on the storage is owed its sync after a
+    /// root header (``hasUnsyncedCommit``), whether the write passes or
+    /// fails, and where it passes the engine holds the size it wrote.
     ///
-    /// - Parameter inPlace: Whether the storage's bytes are the database a
-    ///   reader sees, as they are but in a file that a full copy is being
-    ///   written into and that has no name yet: a failure there commits
-    ///   nothing, since the old file is the database until the new one is
-    ///   given its name, and is thrown as it came.
-    /// In place, the storage is owed its sync after a root header from
-    /// here on (``hasUnsyncedCommit``), whether the write passes or fails:
-    /// a commit in doubt may stand. In a new file nothing is owed for it
-    /// yet; whoever gives the file its name says what is.
+    /// A write that throws may have written none of the eight bytes, all
+    /// or some. The engine does not leave that to its caller where it can
+    /// say: it reads the eight bytes back at once
+    /// (``errorAfterAFailedWrite(ofTheRootHeaderFor:over:_:)``).
     ///
-    /// - Throws: `commitInDoubt`, with the size written and the storage's
-    ///   error, if the write fails in place; the storage's error if its
-    ///   length cannot be asked, before anything is written.
-    func writeRootHeader(inPlace: Bool = true) throws(XitDBError) {
+    /// - Parameter before: The committed size the root header has if this
+    ///   write does not land: the size a transaction began from, zero for
+    ///   a creation and for a full copy in place, whose root header is
+    ///   empty until now, and a replica's committed size for a sync at it.
+    /// - Throws: The storage's error if its length cannot be asked, before
+    ///   anything is written. If the write itself fails: `commitNotSynced`
+    ///   where the storage reads the size written, and the commit stands;
+    ///   the storage's error as it came where it reads the size from
+    ///   before, and nothing was committed; `commitInDoubt`, with the size
+    ///   written and the storage's error, where it cannot be read or reads
+    ///   neither.
+    func writeRootHeader(over before: UInt64) throws(XitDBError) {
         let fileSize = try storage.length
-        let bytes = InlineArray<8, UInt8> { (output: inout OutputSpan<UInt8>) in
-            output.appendBigEndian(fileSize)
-        }
-        if inPlace { hasUnsyncedCommit = true }
+        hasUnsyncedCommit = true
         do throws(XitDBError) {
-            try storage.write(bytes.span, at: header.fileSizePosition)
+            try writeCommittedSize(fileSize)
         } catch {
-            // A size held for an earlier commit stays held: that commit is
-            // known, and this one is not.
-            throw inPlace ? .commitInDoubt(committedSizeIfItStands: fileSize, error) : error
+            throw errorAfterAFailedWrite(ofTheRootHeaderFor: fileSize, over: before, error)
         }
         // The commit is made. Until a sync after it passes the engine
         // holds its size and does not ask the storage for it.
-        if inPlace { heldCommittedSize = fileSize }
+        heldCommittedSize = fileSize
+    }
+
+    /// The root header of a file that a full copy is being written into
+    /// and that has no name yet: the storage's length as the committed
+    /// size, as ``writeRootHeader(over:)`` writes it. It commits nothing:
+    /// the old file is the database until the new one is given its name,
+    /// so nothing is owed for it and nothing held, and whoever gives the
+    /// file its name says what is.
+    ///
+    /// - Throws: The storage's error as it came.
+    func writeRootHeaderOfANewFile() throws(XitDBError) {
+        try writeCommittedSize(try storage.length)
+    }
+
+    /// Writes a committed size into the root header: eight bytes.
+    private func writeCommittedSize(_ size: UInt64) throws(XitDBError) {
+        let bytes = InlineArray<8, UInt8> { (output: inout OutputSpan<UInt8>) in
+            output.appendBigEndian(size)
+        }
+        try storage.write(bytes.span, at: header.fileSizePosition)
+    }
+
+    /// The committed size as the storage reads the root header's eight
+    /// bytes now, with nothing checked, or `nil` where it cannot be read
+    /// whole.
+    private func committedSizeTheStorageReads() -> UInt64? {
+        var bytes = InlineArray<8, UInt8>(repeating: 0)
+        var span = bytes.mutableSpan
+        guard let read = try? storage.read(into: &span, at: header.fileSizePosition), read == 8 else { return nil }
+        return bytes.span.bigEndian(at: 0)
+    }
+
+    /// What a commit throws whose root header's write threw, decided by
+    /// reading the eight bytes back at once. A transaction's path reads
+    /// the committed size at this point in any case, to cut what the
+    /// transaction left, and acts on what it reads: so the engine says
+    /// what it has read, for every commit in place, and leaves its caller
+    /// to ask only where the storage cannot say.
+    ///
+    /// - The bytes are the size written: the commit stands. The engine
+    ///   holds the size, as after a write that returned, and the error is
+    ///   `commitNotSynced`: no sync followed.
+    /// - The bytes are the size from before: nothing was committed, and
+    ///   the storage's error is thrown as it came. What the call wrote
+    ///   past that size is a leftover, which a transaction's path cuts.
+    /// - The read fails, or gives other bytes, as a torn write leaves:
+    ///   where the engine holds no size, the commit is in doubt, and
+    ///   nothing is cut. Where it holds the size of an earlier commit
+    ///   that is not synced, it goes by that size whatever the root header
+    ///   holds, and the later commit was not made; so it writes the held
+    ///   size back before anything is cut. If that write passes, what the
+    ///   call wrote is cut and the storage's error thrown as it came; if
+    ///   it fails, nothing is cut, since the root header may name those
+    ///   bytes, and the commit is in doubt for whoever else reads the
+    ///   storage. The next cut writes the held size first
+    ///   (``truncate(toCommitted:rootHeaderWritten:)``).
+    ///
+    /// What a read back gives is what every reader of the storage sees
+    /// now. What a crash leaves is not known until a sync has passed,
+    /// which ``hasUnsyncedCommit`` says in all three.
+    private func errorAfterAFailedWrite(
+        ofTheRootHeaderFor size: UInt64, over before: UInt64, _ failure: XitDBError
+    ) -> XitDBError {
+        let read = committedSizeTheStorageReads()
+        if read == size {
+            heldCommittedSize = size
+            commitCount &+= 1
+            return .commitNotSynced(failure)
+        }
+        if read == before { return failure }
+        guard let held = heldCommittedSize else {
+            return .commitInDoubt(committedSizeIfItStands: size, failure)
+        }
+        do throws(XitDBError) {
+            try writeCommittedSize(held)
+        } catch {
+            return .commitInDoubt(committedSizeIfItStands: size, failure)
+        }
+        _ = try? truncate(toCommitted: held, rootHeaderWritten: true)
+        return failure
     }
 
     /// The second sync of a commit, which makes the root header durable.
@@ -929,10 +1011,12 @@ public final class Database {
     /// rewriting the root header to point at it. The caller syncs afterwards
     /// to make the header itself durable, with ``syncAfterTheRootHeader()``.
     ///
-    /// - Throws: `commitInDoubt` if the root header's write fails, and the
-    ///   storage's error as it came for a failure before it, which commits
-    ///   nothing.
-    func commitRoot(_ root: Slot, commitID: UInt64) throws(XitDBError) {
+    /// - Parameter before: The committed size before this commit
+    ///   (``writeRootHeader(over:)``).
+    /// - Throws: The storage's error as it came for a failure before the
+    ///   root header's write, which commits nothing; for a failure of that
+    ///   write, what ``writeRootHeader(over:)`` throws.
+    func commitRoot(_ root: Slot, commitID: UInt64, over before: UInt64) throws(XitDBError) {
         let trailerPosition = try storage.length
         let trailer = RootTrailer(fileID: header.fileID, position: trailerPosition, root: root, commitID: commitID)
         let trailerBytes = InlineArray<25, UInt8> { (output: inout OutputSpan<UInt8>) in
@@ -946,7 +1030,7 @@ public final class Database {
         // that points at data which never arrived.
         try storage.sync(.beforeRootHeader)
 
-        try writeRootHeader()
+        try writeRootHeader(over: before)
         noteWrite()
         commitCount &+= 1
     }
@@ -977,9 +1061,27 @@ public final class Database {
     /// asks, and not taken to be the committed size, so that a storage of
     /// the caller's own whose cut left it longer is written to where it
     /// ends, as it was.
-    func truncate(toCommitted committedSize: UInt64) throws(XitDBError) -> UInt64 {
+    ///
+    /// The engine never cuts the storage below a size the root header may
+    /// name. Where the size it cuts to is one it holds, for a commit that
+    /// is not known to be synced, it has not read the root header from
+    /// the storage, which may name more: a later commit whose root
+    /// header's write threw and landed all the same. So it writes the
+    /// held size into the root header first, and cuts only if that write
+    /// passes. Whoever else reads the storage then finds a root header
+    /// that names what the storage holds. Where nothing is held the size
+    /// was read from the storage a moment ago, and nothing is written.
+    ///
+    /// - Parameter rootHeaderWritten: Whether the caller has just written
+    ///   the held size into the root header itself.
+    /// - Throws: The storage's error; where the held size's write throws
+    ///   it, nothing was cut.
+    func truncate(toCommitted committedSize: UInt64, rootHeaderWritten: Bool = false) throws(XitDBError) -> UInt64 {
         let length = try storage.length
         guard length > committedSize else { return length }
+        if heldCommittedSize != nil, !rootHeaderWritten {
+            try writeCommittedSize(committedSize)
+        }
         try storage.truncate(to: committedSize)
         reader.lengthChanged()
         return try storage.length

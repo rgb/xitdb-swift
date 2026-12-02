@@ -170,10 +170,14 @@ extension Database {
     ///   if the trailer recovered to has a root slot whose tag is unknown,
     ///   the one a sound root header names included, which is not gone
     ///   past either; ``XitDBError/storageFailure(errno:)`` if the storage
-    ///   fails; ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` if
-    ///   it fails in the write of the root header, which is what recovers
-    ///   the file, and ``XitDBError/commitNotSynced(_:)`` if it fails in
-    ///   the sync after it, when the file is recovered and to be opened;
+    ///   fails; ``XitDBError/commitNotSynced(_:)`` if it fails in the sync
+    ///   after the root header's write, or in that write where the storage,
+    ///   read back, has the root header all the same: the file is
+    ///   recovered and to be opened;
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` if it
+    ///   fails in the write of the root header, which is what recovers the
+    ///   file, and the storage cannot be read back or has anything else: a
+    ///   recovery has no size from before to tell "not recovered" by;
     ///   and what ``init(opening:hashSize:)`` throws, which the storage
     ///   this call has just checked or written does not raise.
     public static func recover(
@@ -274,12 +278,23 @@ extension Database {
                 output.appendBigEndian(commit)
             }
             // The root header's write is what recovers the file, as it is
-            // what commits a transaction: a failure of it leaves that in
-            // doubt, and a failure of the sync after it leaves the file
-            // recovered and not known to be on the disk.
+            // what commits a transaction. Where it throws, the eight bytes
+            // are read back at once, as a commit reads them back: if they
+            // are the size written, the file is recovered and not known
+            // to be on the disk, as after a failure of the sync below.
+            // Anything else leaves the recovery in doubt: there is no size
+            // from before to tell "not recovered" by, since the root
+            // header before was the one to be mended.
             do throws(XitDBError) {
                 try storage.write(committedSize.span, at: header.fileSizePosition)
             } catch {
+                var now = InlineArray<8, UInt8>(repeating: 0)
+                var span = now.mutableSpan
+                if let read = try? storage.read(into: &span, at: header.fileSizePosition), read == 8,
+                    now.span.bigEndian(at: 0) == commit
+                {
+                    throw .commitNotSynced(error)
+                }
                 throw .commitInDoubt(committedSizeIfItStands: commit, error)
             }
             // The data was synced by the commit that wrote it, where the

@@ -176,23 +176,20 @@ import Testing
         return try subject.stored()
     }
 
-    /// What a transaction throws when one of its writes fails: the
-    /// storage's error as it came, but for the last write, which is the
-    /// root header's and the commit itself. Its failure leaves the commit
-    /// in doubt, and the error carries the size the database has if the
-    /// commit stands, with the storage's error inside.
-    private static func thrown(atWrite failing: Int, of golden: Golden) -> XitDBError {
-        failing == golden.writes
-            ? .commitInDoubt(committedSizeIfItStands: UInt64(golden.final.count), FaultInjectingStorage.failure)
-            : FaultInjectingStorage.failure
-    }
+    /// What a transaction throws when one of its writes fails having
+    /// written nothing, or one byte: the storage's error as it came, for
+    /// every write. The last is the root header's and the commit itself:
+    /// where it fails, the engine reads the eight bytes back, and after
+    /// such a fault it reads the size from before, so that nothing was
+    /// committed and the error is the storage's too.
+    private static let thrownAtAnyWrite = FaultInjectingStorage.failure
 
     /// A write that fails, whichever one it is, leaves the storage exactly as
     /// it was after the last commit, and the same transaction then succeeds
     /// and leaves exactly what it would have left without the failure. The
     /// root header's write among them: this storage writes none of a write
-    /// that fails, so the commit that its failure leaves in doubt does not
-    /// stand.
+    /// that fails, so the engine reads the size from before back, and the
+    /// commit was not made.
     @Test(arguments: StorageKind.allCases, FormatVersion.allCases)
     func aFailureAtEachWriteLeavesTheLastCommit(kind: StorageKind, version: FormatVersion) throws {
         let golden = Self.golden(version)
@@ -200,7 +197,7 @@ import Testing
         for failing in 1...golden.writes {
             let (subject, faulty, database) = try populated(kind, version)
             faulty.faults = [.failWrite(faulty.writeCount + failing)]
-            #expect(throws: Self.thrown(atWrite: failing, of: golden), "write \(failing)") {
+            #expect(throws: Self.thrownAtAnyWrite, "write \(failing)") {
                 try Self.transaction(database)
             }
 
@@ -222,7 +219,8 @@ import Testing
     /// The last write of a transaction is the root header's committed size.
     /// Cut short after one byte it has written the size's first byte, the
     /// most significant, which is zero in the old size and the new: the
-    /// size is intact, and so is every other byte.
+    /// size is intact, and so is every other byte. The engine reads the
+    /// size from before back and throws the storage's error as it came.
     @Test(arguments: StorageKind.allCases, FormatVersion.allCases)
     func aWriteCutShortLeavesTheLastCommit(kind: StorageKind, version: FormatVersion) throws {
         let golden = Self.golden(version)
@@ -230,7 +228,7 @@ import Testing
         for failing in 1...golden.writes {
             let (subject, faulty, database) = try populated(kind, version)
             faulty.faults = [.cutWriteShort(faulty.writeCount + failing, keeping: 1)]
-            #expect(throws: Self.thrown(atWrite: failing, of: golden), "write \(failing)") {
+            #expect(throws: Self.thrownAtAnyWrite, "write \(failing)") {
                 try Self.transaction(database)
             }
 
@@ -334,10 +332,14 @@ import Testing
         let database = try Self.open(faulty, FixedRandom(Self.commitIDs), version)
         try Self.populate(database)
 
-        // seven of the committed size's eight bytes arrive: the commit is
-        // in doubt, and the size it would have is the one the error carries
+        // seven of the committed size's eight bytes arrive: the engine
+        // reads neither size back, so the commit is in doubt, and the size
+        // it would have is the one the error carries
         faulty.faults = [.cutWriteShort(faulty.writeCount + golden.writes, keeping: 7)]
-        #expect(throws: Self.thrown(atWrite: golden.writes, of: golden)) { try Self.transaction(database) }
+        #expect(
+            throws: XitDBError.commitInDoubt(
+                committedSizeIfItStands: UInt64(golden.final.count), FaultInjectingStorage.failure)
+        ) { try Self.transaction(database) }
 
         let oldSize = UInt64(golden.base.count)
         let newSize = UInt64(golden.final.count)

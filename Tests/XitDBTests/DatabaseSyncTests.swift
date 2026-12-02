@@ -408,22 +408,20 @@ final class AskRecordingStorage: WritableStorage {
         #expect(try Self.number(in: database) == (madeGoodByACommit ? 4 : 3))
     }
 
-    /// A commit in doubt owes its sync whether or not it turns out to
-    /// stand: here the root header's write wrote nothing, so the commit
-    /// does not stand, and the sync that is owed writes the header that
-    /// is there again and changes nothing.
-    @Test func aCommitInDoubtOwesItsSync() throws {
+    /// A root header's write that failed owes a sync, whatever became of
+    /// the commit: here it wrote nothing, the engine read the size from
+    /// before back and threw the storage's error as it came, and nothing
+    /// was committed. The sync that is owed writes the header that is
+    /// there again and changes nothing. (A commit that is in doubt, or
+    /// that stands though its write threw, owes its sync too:
+    /// `ACommitInDoubtSettledTests`.)
+    @Test func aFailedWriteOfTheRootHeaderOwesASync() throws {
         let (database, storage) = try Self.databaseInAStorageOfTheCallersOwn()
         let size = try database.committedSize
         storage.failsWritesAt = database.header.fileSizePosition
-        let thrown = Self.error(ofPutting: 2, in: database)
-        guard case .commitInDoubt(_, Self.failure) = thrown else {
-            Issue.record("not a commit in doubt: \(String(describing: thrown))")
-            return
-        }
+        #expect(Self.error(ofPutting: 2, in: database) == Self.failure)
         #expect(database.hasUnsyncedCommit)
         storage.failsWritesAt = nil
-        // the doubt is settled by the committed size, not by the sync
         #expect(try database.committedSize == size)
         #expect(database.hasUnsyncedCommit)
 

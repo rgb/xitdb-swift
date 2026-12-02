@@ -592,12 +592,11 @@ private struct AskedSource: ByteSource {
         #expect(try replica.committedSize == Self.newSize)
         #expect(try faulty.length == committed)
 
-        // the root header's write fails: the commit is in doubt, and here
-        // none of it was written, so the same
+        // the root header's write fails, and here none of it was written:
+        // the engine reads the replica's committed size back, and the
+        // error is the storage's as it came, so the same
         faulty.faults = [.failWrite(faulty.writeCount + 2)]
-        #expect(throws: XitDBError.commitInDoubt(committedSizeIfItStands: committed, failure)) {
-            try replica.applyReplicated(at: Self.newSize, bytes: tail)
-        }
+        #expect(throws: failure) { try replica.applyReplicated(at: Self.newSize, bytes: tail) }
         #expect(try replica.committedSize == Self.newSize)
         #expect(try faulty.length == committed)
 
@@ -617,10 +616,11 @@ private struct AskedSource: ByteSource {
         let otherWhole = try readCommitted(otherSource, from: 0, to: try otherSource.committedSize)
         typealias Fault = FaultInjectingStorage.Fault
         // each with the length it leaves, the file ID the replica has
-        // afterwards, and what its committed size raises. The last is the
-        // write that commits the copy, whose failure leaves it in doubt;
-        // the others are thrown as they came.
-        let inDoubt = "the committed size's write"
+        // afterwards, and what its committed size raises. Each is thrown
+        // as it came, the last too, the write that commits the copy: it
+        // writes nothing here, the engine reads the empty root header
+        // back, and the copy was not committed.
+        let lastWrite = "the committed size's write"
         let steps: [(String, (FaultInjectingStorage) -> Fault, UInt64, UInt64, XitDBError)] = [
             // nothing of the source is in the storage yet, so the replica
             // keeps its own header, over a storage that was emptied
@@ -633,7 +633,7 @@ private struct AskedSource: ByteSource {
                 6, .invalidDatabase
             ),
             ("the sync before the committed size", { .failSync($0.syncCount + 2) }, committed, 6, .invalidDatabase),
-            (inDoubt, { .failWrite($0.writeCount + 4) }, committed, 6, .invalidDatabase),
+            (lastWrite, { .failWrite($0.writeCount + 4) }, committed, 6, .invalidDatabase),
         ]
         for (what, fault, length, fileID, error) in steps {
             faulty.faults = []
@@ -641,9 +641,7 @@ private struct AskedSource: ByteSource {
             try #require(replica.header.fileID == 9, "\(what)")
 
             faulty.faults = [fault(faulty)]
-            let thrown =
-                what == inDoubt ? XitDBError.commitInDoubt(committedSizeIfItStands: committed, failure) : failure
-            #expect(throws: thrown, "\(what)") { try replica.applyReplicated(at: 0, bytes: whole) }
+            #expect(throws: failure, "\(what)") { try replica.applyReplicated(at: 0, bytes: whole) }
             #expect(try faulty.length == length, "\(what)")
             // the replica is the source's database once the source's header
             // is in its storage

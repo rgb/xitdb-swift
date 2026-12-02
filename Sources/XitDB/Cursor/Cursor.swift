@@ -434,7 +434,8 @@ extension Cursor where Access == ReadWrite {
     /// finished, and everything it wrote is discarded if an error leaves
     /// it before the commit. An error from the storage's sync after the
     /// commit is thrown too, as `commitNotSynced`, but the commit stands,
-    /// as in Zig; one from the root header's write is `commitInDoubt`.
+    /// as in Zig; one from the root header's write is what the engine
+    /// finds when it reads the header back (`writeRootHeader(over:)`).
     ///
     /// The cursor itself is not changed. The result is a new cursor at the
     /// slot the path arrived at.
@@ -599,9 +600,9 @@ extension Cursor where Access == ReadWrite {
     ///   operation of the transaction failed after writing, or
     ///   ``XitDBError/storageFailure(errno:)`` if the storage fails. On a
     ///   root cursor, where the write is a transaction, a failure at the
-    ///   end of its commit is
-    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` or
-    ///   ``XitDBError/commitNotSynced(_:)``, as
+    ///   end of its commit is ``XitDBError/commitNotSynced(_:)``,
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` or, where
+    ///   nothing was committed, the storage's error, as
     ///   ``Database/withTransaction(_:)`` says, and so it is for every
     ///   write through a root cursor and for a collection's write that is
     ///   a transaction of its own.
@@ -896,7 +897,12 @@ extension Database {
     /// came at the end of the commit. If the storage fails in the sync
     /// after the commit, the commit stands, as in the original, and the
     /// error is ``XitDBError/commitNotSynced(_:)``. If it fails in the
-    /// write of the root header, which is the commit, the error is
+    /// write of the root header, which is the commit, the database reads
+    /// the root header back at once and says what it finds. The storage
+    /// has the header that was written: the commit stands, and the error
+    /// is ``XitDBError/commitNotSynced(_:)`` too. It has the header from
+    /// before: nothing was committed, and the storage's error is thrown as
+    /// it came. It cannot be read, or has neither: the error is
     /// ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, with the
     /// committed size that says, once the storage reads again, whether the
     /// commit stands. The original throws the storage's error for all of
@@ -934,10 +940,13 @@ extension Database {
     ///   already in progress, ``XitDBError/poisonedTransaction`` in place of
     ///   the commit if an operation in `body` poisoned it,
     ///   ``XitDBError/storageFailure(errno:)`` if the storage fails before
-    ///   the commit, ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``
-    ///   if it fails in the commit's own write,
-    ///   ``XitDBError/commitNotSynced(_:)`` if it fails in the sync after
-    ///   it, and whatever `body` throws. Only after the last two can the
+    ///   the commit, or in the commit's own write where that committed
+    ///   nothing; ``XitDBError/commitNotSynced(_:)`` if it fails in the
+    ///   sync after the commit, or in the commit's own write where the
+    ///   commit stands all the same;
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` if it
+    ///   fails in that write and cannot say what it holds; and whatever
+    ///   `body` throws. Only after the two commit errors can the
     ///   transaction have committed.
     @discardableResult
     public func withTransaction<Result>(_ body: (inout Cursor<ReadWrite>) throws -> Result) throws -> Result {

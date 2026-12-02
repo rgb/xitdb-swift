@@ -13,10 +13,17 @@ import XitDBHashing
 /// The engine knows which of three it is when it throws, and the error now
 /// says it. A failure before the root header's write is asked of the
 /// storage is the error as it came: nothing was committed, and the database
-/// is as it was. The failure of that write is ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``,
-/// with the size the database has if the commit stands. The failure of the
-/// sync after it is ``XitDBError/commitNotSynced(_:)``: the commit stands.
-/// Both are of the kind ``XitDBError/Kind/commit``.
+/// is as it was. The failure of the sync after it is
+/// ``XitDBError/commitNotSynced(_:)``: the commit stands. Both errors of a
+/// commit's end are of the kind ``XitDBError/Kind/commit``.
+///
+/// The failure of the root header's own write was
+/// ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` whatever the
+/// storage then held, and the caller asked. Since brief 43 the engine
+/// reads the eight bytes back at once and says what it reads: the size
+/// written, and the commit stands, ``XitDBError/commitNotSynced(_:)``; the
+/// size from before, and nothing was committed, the storage's error as it
+/// came; neither, or no answer, and the commit is in doubt as before.
 @Suite struct CommitOutcomeTests {
     typealias Fault = FaultInjectingStorage.Fault
     static let failure = FaultInjectingStorage.failure
@@ -133,54 +140,74 @@ import XitDBHashing
         #expect(try Self.number(in: database) == 1)
     }
 
-    /// The root header's write fails, and the commit is in doubt: the
-    /// error carries the storage's own and the size the database has if
-    /// the commit stands. Here the storage wrote none of the eight bytes,
-    /// so it does not stand: the committed size is the one before, the
-    /// database is as it was, and the transaction then commits.
-    @Test func aFailedWriteOfTheRootHeaderLeavesTheCommitInDoubtAndHereItDoesNotStand() throws {
+    /// The root header's write fails having written none of the eight
+    /// bytes. The engine reads them back, finds the size from before, and
+    /// throws the storage's error as it came: nothing was committed, the
+    /// database is as it was, and the transaction then commits. A sync is
+    /// owed all the same, since a write of the root header was tried, and
+    /// what it costs is a call.
+    @Test func aFailedWriteOfTheRootHeaderThatWroteNothingCommitsNothingAndIsThrownAsItCame() throws {
         let cost = try Self.measured()
         let (database, storage) = try Self.database()
         storage.faults = [.failWrite(storage.writeCount + cost.writes)]
         let error = Self.error { try Self.transaction(database) }
-        #expect(error == .commitInDoubt(committedSizeIfItStands: cost.after, Self.failure))
-        #expect(error?.kind == .commit)
-        #expect(error?.code == .commitInDoubt)
+        #expect(error == Self.failure)
+        #expect(error?.kind == .storage)
 
-        // The caller settles it when the storage reads again.
+        // Nothing is left for the caller to settle.
         storage.faults = []
         #expect(try database.committedSize == cost.before)
-        #expect(try database.committedSize != cost.after)
         #expect(try Self.number(in: database) == 1)
         #expect(try storage.length == cost.before)
+        #expect(database.hasUnsyncedCommit)
+        let bytes = try readBytes(storage, at: 0, count: Int(cost.before))
+        try database.sync()
+        #expect(!database.hasUnsyncedCommit)
+        #expect(try readBytes(storage, at: 0, count: Int(cost.before)) == bytes)
         try Self.transaction(database)
         #expect(try Self.number(in: database) == 2)
+        #expect(try database.committedSize == cost.after)
     }
 
     /// The same failure where the storage wrote all eight bytes before it
-    /// threw: the commit stands, which the committed size says, being the
-    /// size the error carried.
+    /// threw: the engine reads the size it wrote, and the commit stands.
+    /// The error says so, as after a sync that failed: no sync followed.
+    /// The database holds the commit and builds the next transaction on
+    /// it, and a cursor made in the transaction reads, as one of a
+    /// transaction that committed does.
     @Test func aRootHeaderWrittenWholeByAWriteThatThrewStands() throws {
         let cost = try Self.measured()
         let (database, storage) = try Self.database()
         storage.faults = [.cutWriteShort(storage.writeCount + cost.writes, keeping: 8)]
-        let error = Self.error { try Self.transaction(database) }
-        #expect(error == .commitInDoubt(committedSizeIfItStands: cost.after, Self.failure))
+        var kept: Cursor<ReadOnly>?
+        let error = Self.error {
+            try database.withTransaction { root in
+                try HashMap(root).put(UInt64(2), forKey: "n")
+                kept = root.readOnly
+            }
+        }
+        #expect(error == .commitNotSynced(Self.failure))
+        #expect(error?.kind == .commit)
 
         storage.faults = []
-        guard case .commitInDoubt(let size, _)? = error else { return }
-        #expect(try database.committedSize == size)
+        #expect(try database.committedSize == cost.after)
         #expect(try Self.number(in: database) == 2)
         #expect(try storage.length == cost.after)
-        // The next transaction builds on it.
+        #expect(database.hasUnsyncedCommit)
+        #expect(try HashMap(try #require(kept)).value(forKey: "n", as: UInt64.self) == 2)
+        // The next transaction builds on it, and syncs it with itself.
         try database.withTransaction { root in try HashMap(root).put(UInt64(3), forKey: "m") }
         #expect(try Self.number(in: database) == 2)
+        #expect(!database.hasUnsyncedCommit)
     }
 
     /// And where the storage wrote some of the eight bytes, the root
-    /// header is torn: the committed size is neither the one before nor
-    /// the one the error carried, the database refuses to read, and a
-    /// recovery brings it back to a commit that verifies.
+    /// header is torn: the engine reads neither size back, and the commit
+    /// is in doubt, as it was before the engine read. The committed size
+    /// is neither the one before nor the one the error carried, the
+    /// database refuses to read, and a recovery brings it back to a
+    /// commit that verifies. Nothing is written back where no size is
+    /// held, so that a torn header stays one to recover.
     @Test func aTornRootHeaderIsNeitherAndIsRecovered() throws {
         let cost = try Self.measured()
         let (database, storage) = try Self.database()
@@ -238,18 +265,21 @@ import XitDBHashing
             storage.faults = []
             #expect(try database.rootCursor.readOnly.read(UInt64.self) == 3)
 
+            // The root header's write fails having written nothing: the
+            // storage's error as it came.
             let size = try database.committedSize
             storage.faults = [.failWrite(storage.writeCount + cost.writes)]
-            let doubt = Self.error { try root.write(.uint(4)) }
+            #expect(Self.error { try root.write(.uint(4)) } == Self.failure)
             storage.faults = []
-            guard case .commitInDoubt(let ifItStands, let inner)? = doubt else {
-                Issue.record("expected a commit in doubt, got \(String(describing: doubt))")
-                return
-            }
-            #expect(inner == Self.failure)
-            #expect(ifItStands > size)
             #expect(try database.committedSize == size)
             #expect(try database.rootCursor.readOnly.read(UInt64.self) == 3)
+
+            // It fails having written all of it: the commit stands.
+            storage.faults = [.cutWriteShort(storage.writeCount + cost.writes, keeping: 8)]
+            #expect(Self.error { try root.write(.uint(5)) } == .commitNotSynced(Self.failure))
+            storage.faults = []
+            #expect(try database.committedSize > size)
+            #expect(try database.rootCursor.readOnly.read(UInt64.self) == 5)
         }
         // A history's append, which is a transaction.
         do {
@@ -266,9 +296,11 @@ import XitDBHashing
 
     /// Creating a database is its first commit, of an empty root, and says
     /// the same: after a failed sync at its end the storage holds the new
-    /// database, which opens; after a failed write of its root header it
-    /// holds a creation that did not finish, which the next creation
-    /// creates over.
+    /// database, which opens; after a write of its root header that failed
+    /// having written nothing, the engine reads the empty root header
+    /// back and throws the storage's error as it came: the storage holds
+    /// a creation that did not finish, which the next creation creates
+    /// over.
     @Test func creatingADatabaseSaysTheSame() throws {
         // The header, the empty root header, the trailer and the root
         // header are a creation's four writes; its syncs are two.
@@ -285,9 +317,7 @@ import XitDBHashing
         #expect(try Database(opening: unsynced, hashing: SHA256.self).committedSize == size)
 
         let doubted = FaultInjectingStorage(MemoryStorage(), faults: [.failWrite(4)])
-        #expect(
-            Self.error { _ = try Database(creating: doubted, hashing: SHA256.self) }
-                == .commitInDoubt(committedSizeIfItStands: size, Self.failure))
+        #expect(Self.error { _ = try Database(creating: doubted, hashing: SHA256.self) } == Self.failure)
         doubted.faults = []
         #expect(throws: XitDBError.self) { _ = try Database(opening: doubted, hashing: SHA256.self) }
         #expect(try Database(creating: doubted, hashing: SHA256.self).committedSize == size)
@@ -311,6 +341,11 @@ import XitDBHashing
     /// there: it opens, and creating refuses it. Run because the comment
     /// of `init(creating:)` was first written from a reading that had a
     /// write cut short leave a torn header, which here it cannot.
+    ///
+    /// The engine reads the root header back and says which: the storage's
+    /// error as it came where the size is still zero, and
+    /// `commitNotSynced` where it is whole. A creation is never in doubt
+    /// by a write cut short.
     @Test(arguments: 0...8)
     func aCreationCutShortAtItsRootHeader(keeping: Int) throws {
         let size = try Database(creating: MemoryStorage(), hashing: SHA256.self).committedSize
@@ -318,7 +353,7 @@ import XitDBHashing
         let storage = FaultInjectingStorage(MemoryStorage(), faults: [fault])
         #expect(
             Self.error { _ = try Database(creating: storage, hashing: SHA256.self) }
-                == .commitInDoubt(committedSizeIfItStands: size, Self.failure))
+                == (keeping == 8 ? .commitNotSynced(Self.failure) : Self.failure))
         storage.faults = []
 
         // What the storage holds: a whole file of a new database's length,
@@ -459,7 +494,7 @@ import XitDBHashing
         #expect(doubted != .commitInDoubt(committedSizeIfItStands: 4097, .storageFailure(errno: EIO)))
         #expect(doubted != .commitInDoubt(committedSizeIfItStands: 4096, .storageClosed))
 
-        #expect("\(unsynced)" == "the commit stands, but the sync after it failed: \(inner)")
+        #expect("\(unsynced)" == "the commit stands, and is not known to be on the disk: \(inner)")
         #expect(
             "\(doubted)"
                 == "the storage failed while the commit's root header was written, so the commit may stand, "
@@ -623,14 +658,16 @@ import XitDBHashing
         #expect(try Self.number(in: reopened) == 4)
     }
 
-    /// A buffered storage can leave a commit in doubt in two ways, though
-    /// it takes the root header's eight bytes into its window. The first:
+    /// A buffered storage's write of the root header can throw in two
+    /// ways, though it takes the eight bytes into its window. The first:
     /// once the bytes are in the window its write asks the file's length,
     /// and if that fails the write throws, with the header in the window.
-    /// The commit then stands for the database that made it, as the size
-    /// the error carries says when the committed size is read; another
-    /// opener of the file sees the commit before it until a flush.
-    @Test func aBufferedCommitIsInDoubtWhereTheFilesLengthFailsAfterTheBytesAreInTheWindow() throws {
+    /// The engine reads the eight bytes back, from the window, and they
+    /// are the ones it wrote: the commit stands for the database that
+    /// made it, and the error says so, where up to 0.8.1 it was a commit
+    /// in doubt that the caller settled the same way. Another opener of
+    /// the file sees the commit before it until a flush.
+    @Test func aBufferedCommitStandsWhereTheFilesLengthFailsAfterTheBytesAreInTheWindow() throws {
         final class Lengths {
             var asked = 0
             var failsAt = 0
@@ -671,12 +708,11 @@ import XitDBHashing
         let (subject, storage) = try database(at: path, lengths)
         let before = try subject.committedSize
         (lengths.asked, lengths.failsAt) = (0, asks)
-        #expect(
-            Self.errorOfTheTransaction(subject)
-                == .commitInDoubt(committedSizeIfItStands: after, .storageFailure(errno: EIO)))
+        #expect(Self.errorOfTheTransaction(subject) == .commitNotSynced(.storageFailure(errno: EIO)))
         lengths.failsAt = 0
 
-        // Settled by the committed size: it stands, for this database.
+        // It stands, for this database, which holds it.
+        #expect(subject.hasUnsyncedCommit)
         #expect(try subject.committedSize == after)
         #expect(try Self.number(in: subject) == 2)
         // The file does not have it yet, and has it after a flush.
@@ -687,9 +723,11 @@ import XitDBHashing
 
     /// The second: with a buffer limit below eight bytes the root header
     /// does not fit the window and is written straight to the file, as a
-    /// plain file storage writes it, so a failure of that write is the
-    /// commit in doubt.
-    @Test func aBufferedCommitIsInDoubtWhereTheBufferLimitIsBelowEightBytes() throws {
+    /// plain file storage writes it, so a failure of that write is
+    /// answered by what the file then reads: here the write wrote nothing,
+    /// the engine reads the size from before, and the error is the
+    /// storage's as it came.
+    @Test func aBufferedCommitWrittenStraightToTheFileIsSettledByTheFile() throws {
         let directory = try TemporaryDirectory()
         let path = directory.path()
         let failing = Switch()
@@ -707,15 +745,9 @@ import XitDBHashing
         let before = try database.committedSize
 
         failing.failsTheRootHeader = true
-        let doubt = Self.errorOfTheTransaction(database)
+        #expect(Self.errorOfTheTransaction(database) == .storageFailure(errno: EIO))
         failing.failsTheRootHeader = false
-        guard case .commitInDoubt(let ifItStands, let inside)? = doubt else {
-            Issue.record("expected a commit in doubt, got \(String(describing: doubt))")
-            return
-        }
-        #expect(inside == .storageFailure(errno: EIO))
-        #expect(ifItStands > before)
-        // None of the eight bytes was written: it does not stand.
+        // None of the eight bytes was written: nothing was committed.
         #expect(try database.committedSize == before)
         #expect(try Self.number(in: database) == 1)
         #expect(try Self.inTheFile(at: path) == (1, before))
@@ -724,7 +756,9 @@ import XitDBHashing
     }
 
     /// Through a plain file storage the root header's write goes to the
-    /// file, so its failure is the commit in doubt, and the second sync's
+    /// file, so its failure is the file's to answer for: here it wrote
+    /// nothing, the engine reads the size from before back from the file,
+    /// and the error is the storage's as it came. The second sync's
     /// failure finds the header in the file: a second reader sees the
     /// commit at once.
     @Test func throughAPlainFileStorageTheRootHeaderIsInTheFile() throws {
@@ -748,17 +782,12 @@ import XitDBHashing
         try database.withTransaction { root in try HashMap(root).put(UInt64(1), forKey: "n") }
         let before = try database.committedSize
 
-        // The root header's write fails: in doubt, and here it wrote
-        // nothing, so the file and the database are as they were.
+        // The root header's write fails, and here it wrote nothing: the
+        // storage's error as it came, and the file and the database are
+        // as they were.
         failing.failsTheRootHeader = true
-        let doubt = Self.errorOfTheTransaction(database)
+        #expect(Self.errorOfTheTransaction(database) == .storageFailure(errno: EIO))
         failing.failsTheRootHeader = false
-        guard case .commitInDoubt(let ifItStands, let inside)? = doubt else {
-            Issue.record("expected a commit in doubt, got \(String(describing: doubt))")
-            return
-        }
-        #expect(inside == .storageFailure(errno: EIO))
-        #expect(ifItStands > before)
         #expect(try database.committedSize == before)
         #expect(try Self.inTheFile(at: path) == (1, before))
 
@@ -767,8 +796,9 @@ import XitDBHashing
         syncs.failFromTheSecondOfTheNextCommit()
         #expect(Self.errorOfTheTransaction(database) == .commitNotSynced(.storageFailure(errno: EIO)))
         syncs.failsFrom = 0
-        #expect(try database.committedSize == ifItStands)
-        #expect(try Self.inTheFile(at: path) == (2, ifItStands))
+        let after = try database.committedSize
+        #expect(after > before)
+        #expect(try Self.inTheFile(at: path) == (2, after))
     }
 
     /// Which of a file's sync calls fail: from a count on, the calls

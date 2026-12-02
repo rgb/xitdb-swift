@@ -464,7 +464,7 @@ extension XitDBError: CustomStringConvertible {
         case .lockHeld:
             "the file is locked by another opener, and the lock asked for could not be had"
         case .commitNotSynced(let error):
-            "the commit stands, but the sync after it failed: \(error)"
+            "the commit stands, and is not known to be on the disk: \(error)"
         case .commitInDoubt(let size, let error):
             "the storage failed while the commit's root header was written, so the commit may stand, "
                 + "with a committed size of \(size), or not: \(error)"

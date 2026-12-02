@@ -71,12 +71,14 @@ extension Database {
     ///   nothing of it is reachable, and what it wrote is discarded at
     ///   once, as after any transaction that fails; should the storage
     ///   refuse to cut it off then, the next transaction discards it. A
-    ///   failure at the end of the commit is
+    ///   failure at the end of the commit is thrown as a transaction's is
+    ///   (``Database/withTransaction(_:)``):
     ///   ``XitDBError/commitNotSynced(_:)``, after which the target holds
-    ///   the compacted database, or
+    ///   the compacted database;
     ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, after
-    ///   which it may. Errors of the two storages and of the offset map
-    ///   are passed on.
+    ///   which it may; or the target storage's error, where the root
+    ///   header's write committed nothing. Errors of the two storages and
+    ///   of the offset map are passed on.
     public func compact<Map: OffsetMap>(into target: Database, offsetMap: inout Map) throws(XitDBError) {
         let source = try compactionSource()
         try compact(source, into: target, offsetMap: &offsetMap)

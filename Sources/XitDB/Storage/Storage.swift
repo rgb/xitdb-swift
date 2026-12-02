@@ -81,6 +81,17 @@ public protocol WritableStorage: AnyObject, ReadableStorage {
     /// Either all of the bytes are written or an error is thrown. After an
     /// error, some of them may have been written.
     ///
+    /// What a storage of your own reads after a write that threw matters
+    /// in one place. A commit's last write is the root header's eight
+    /// bytes; where that write throws, the database reads those eight
+    /// bytes back at once and goes by them: the bytes it gave, and the
+    /// commit stands; the bytes that were there, and nothing was
+    /// committed. So after an error a read must give what the storage now
+    /// holds, and not what the write was to leave. Where the database
+    /// holds a commit that is not synced, it may also write the root
+    /// header's eight bytes before it cuts the storage
+    /// (``Database/hasUnsyncedCommit``).
+    ///
     /// - Parameters:
     ///   - bytes: The bytes to write.
     ///   - offset: The position in the storage of the first byte written.

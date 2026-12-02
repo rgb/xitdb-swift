@@ -41,7 +41,7 @@ import XitDBFoundation
         let inside = XitDBError.storageFailure(errno: ENOSPC)
         let itsLine = "the storage failed with system error \(ENOSPC): \(Self.words(for: ENOSPC))"
         let unsynced: any Error = XitDBError.commitNotSynced(inside)
-        #expect(unsynced.localizedDescription == "the commit stands, but the sync after it failed: \(itsLine)")
+        #expect(unsynced.localizedDescription == "the commit stands, and is not known to be on the disk: \(itsLine)")
         let doubted: any Error = XitDBError.commitInDoubt(committedSizeIfItStands: 4096, inside)
         #expect(
             doubted.localizedDescription

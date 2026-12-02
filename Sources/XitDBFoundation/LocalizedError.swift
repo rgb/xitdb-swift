@@ -42,7 +42,7 @@ extension XitDBError: LocalizedError {
             }
         case .commitNotSynced(let error):
             // The storage's error inside, with its own words for a person.
-            "the commit stands, but the sync after it failed: \(error.errorDescription ?? error.description)"
+            "the commit stands, and is not known to be on the disk: \(error.errorDescription ?? error.description)"
         case .commitInDoubt(let size, let error):
             "the storage failed while the commit's root header was written, so the commit may stand, "
                 + "with a committed size of \(size), or not: \(error.errorDescription ?? error.description)"

@@ -337,15 +337,19 @@ import XitDBHashing
         #expect(try Self.visits(in: database) == 2)
 
         // The root header's write fails before a byte of it: not written.
+        // The database reads the root header back and throws the storage's
+        // error as it came, which the page's code lets through, as any
+        // error that says nothing was committed.
         (database, storage) = try Self.visited()
         let before = try database.committedSize
         storage.failure = .rootHeaderWrite(keeping: 0)
-        #expect(try !Self.visit(database))
+        #expect(throws: XitDBError.storageFailure(errno: 5)) { try Self.visit(database) }
         storage.failure = .passing
         #expect(try database.committedSize == before)
         #expect(try Self.visits(in: database) == 1)
 
-        // It fails after all eight bytes: written.
+        // It fails after all eight bytes: written, which the database says
+        // itself, having read them back: the commit stands.
         (database, storage) = try Self.visited()
         storage.failure = .rootHeaderWrite(keeping: 8)
         #expect(try Self.visit(database))

@@ -302,13 +302,17 @@ extension Database {
     ///   version this implementation does not read, or of another hash
     ///   size, which change nothing; the storage's errors; and the
     ///   source's, carried as ``XitDBError/callerError(_:)``. A failure at
-    ///   the end of the sync's commit is
-    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` for the
-    ///   root header's write and ``XitDBError/commitNotSynced(_:)`` for
-    ///   the sync after it, after which the bytes are committed. At 0 onto
-    ///   a file, which is written into a new file, the first does not
-    ///   arise, and the second says that the new file has the name and the
-    ///   directory could not be synced.
+    ///   the end of the sync's commit is thrown as a transaction's is
+    ///   (``Database/withTransaction(_:)``):
+    ///   ``XitDBError/commitNotSynced(_:)``, after which the bytes are
+    ///   committed, for the sync after the root header and for a write of
+    ///   the root header that the storage has all the same; the storage's
+    ///   error for a write of it that committed nothing; and
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` where
+    ///   the storage cannot say. At 0 onto a file, which is written into a
+    ///   new file, a commit in doubt does not arise, and
+    ///   ``XitDBError/commitNotSynced(_:)`` says that the new file has the
+    ///   name and the directory could not be synced.
     public func applyReplicated<Source: ByteSource>(at start: UInt64, from source: inout Source, count: UInt64)
         throws(XitDBError)
     {
@@ -516,9 +520,9 @@ extension Database {
     /// bytes must end with a trailer, and the root header's committed size
     /// is set to where they end, with the syncs of a commit.
     ///
-    /// - Throws: In place, `commitInDoubt` for the root header's write and
-    ///   `commitNotSynced` for the sync after it, as a transaction's
-    ///   commit. In a new file, which a copy from 0 onto a file is written
+    /// - Throws: In place, what `writeRootHeader(over:)` throws for the
+    ///   root header's write and `commitNotSynced` for the sync after it,
+    ///   as a transaction's commit. In a new file, which a copy from 0 onto a file is written
     ///   into, the storage's error as it came for both, since the old file
     ///   is the database until the new one has its name, and
     ///   `commitNotSynced` where the name was given and the directory
@@ -528,14 +532,17 @@ extension Database {
         _ = try reader.rootTrailer(endingAt: try start.offset(by: count))
         try storage.sync(.beforeRootHeader)
         guard storage.isReplacing else {
-            try writeRootHeader()
+            // In place the root header is written over the size the sync
+            // began at: the replica's committed size, or, for a copy from
+            // 0, the empty root header the copy began with.
+            try writeRootHeader(over: start)
             try syncAfterTheRootHeader()
             return
         }
         // A copy from 0 onto a file was written into a new file. Its root
         // header and its sync commit nothing yet: a failure of either is
         // thrown as it came, and the caller goes back to the old file.
-        try writeRootHeader(inPlace: false)
+        try writeRootHeaderOfANewFile()
         try storage.sync(.afterRootHeader)
         // The new file is whole and on the disk as far as the storage's
         // durability asks: now it is given the old file's name, which is
