@@ -78,6 +78,36 @@ public final class Database {
     /// read-only database is made; nothing on a read's path looks at it.
     var readOnlyFileStorage: ReadOnlyFileStorage?
 
+    /// Whether the storage is owed the sync that ends a commit: this
+    /// database has made a commit, or may have, that is not known to be on
+    /// the disk.
+    ///
+    /// It is `true` from the moment a commit's root header is given to the
+    /// storage until a sync after a root header passes: the one that ends
+    /// that commit, the one that ends a later commit, or ``sync()``. So it
+    /// is `false` after every call that committed and returned, and `true`
+    /// after ``XitDBError/commitNotSynced(_:)``. It is `true` as well
+    /// after ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``,
+    /// whether or not the commit turns out to stand: a commit that stands
+    /// owes its sync, and for one that does not the sync costs a call and
+    /// changes nothing.
+    ///
+    /// What it does not say:
+    ///
+    /// - Anything of a commit another object made. A database opened on a
+    ///   file whose last writer left a commit that was not synced says
+    ///   `false`; so does the one opened after a creation or a recovery
+    ///   threw ``XitDBError/commitNotSynced(_:)``, since those hand out no
+    ///   database.
+    /// - More than the storage's sync does. At ``Durability/ordered`` the
+    ///   sync that passed promised order and not the drive's flush; at
+    ///   ``Durability/unsynced`` it made no call at all; a
+    ///   ``MemoryStorage`` has no disk. There it is `false` after a commit
+    ///   that returned, as everywhere.
+    ///
+    /// Reading it asks the storage nothing and never throws.
+    public internal(set) var hasUnsyncedCommit = false
+
     /// The number of commits this object has made. A write looks at it
     /// before and after, to know whether it committed anything.
     private(set) var commitCount: UInt64 = 0
@@ -566,6 +596,50 @@ public final class Database {
         }
     }
 
+    /// Asks the storage for the sync that ends a commit, so that every
+    /// commit this database has made reaches the disk as far as the
+    /// storage's durability calls for. It commits nothing and writes no
+    /// byte of the database.
+    ///
+    /// A call that committed and returned has made this sync. It is for
+    /// the commit whose call threw ``XitDBError/commitNotSynced(_:)``: that
+    /// commit stands, and the sync after it failed. The next commit that
+    /// passes makes the sync good; a program with nothing more to commit
+    /// calls this. ``hasUnsyncedCommit`` says whether it is owed, and
+    /// calling it where nothing is owed asks the storage all the same.
+    ///
+    /// What is asked is the storage's ``WritableStorage/sync(_:)`` after a
+    /// root header. A ``FileStorage`` makes the sync its durability names,
+    /// and then the sync of its directory, where a full copy onto the file
+    /// has left that owed. A ``BufferedFileStorage`` flushes first, which
+    /// writes a root header its buffer still holds. A ``MemoryStorage``
+    /// does nothing. At ``Durability/unsynced`` no call is made and this
+    /// returns having done nothing: it promises what a commit that
+    /// returned promises at the storage's durability, and no more.
+    ///
+    /// When it throws, nothing has changed: the commits stand, and are
+    /// still not known to be on the disk. The error is the storage's, as
+    /// it came, and not one of a commit's two: a
+    /// ``XitDBError/storageFailure(errno:)`` here is of the kind
+    /// ``XitDBError/Kind/storage`` and means what that kind says, that
+    /// asking again later is the right answer.
+    ///
+    /// After ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it
+    /// does not say whether the commit stands: ask ``committedSize`` for
+    /// that first.
+    ///
+    /// - Throws: ``XitDBError/nestedTopLevelWrite`` inside a transaction,
+    ///   before the storage is asked: the sync says that a commit is
+    ///   complete, and a transaction's bytes are not one.
+    ///   ``XitDBError/storageFailure(errno:)`` if the storage's sync or its
+    ///   flush fails, ``XitDBError/storageClosed`` if a file storage has
+    ///   been closed, and whatever a storage of the caller's own throws.
+    public func sync() throws(XitDBError) {
+        guard transactionStart == nil else { throw .nestedTopLevelWrite }
+        try storage.sync(.afterRootHeader)
+        hasUnsyncedCommit = false
+    }
+
     /// Makes everything the transaction in progress has written so far
     /// immutable, as if it had been committed: later writes copy it instead
     /// of changing it in place.
@@ -730,6 +804,11 @@ public final class Database {
     ///   written into and that has no name yet: a failure there commits
     ///   nothing, since the old file is the database until the new one is
     ///   given its name, and is thrown as it came.
+    /// In place, the storage is owed its sync after a root header from
+    /// here on (``hasUnsyncedCommit``), whether the write passes or fails:
+    /// a commit in doubt may stand. In a new file nothing is owed for it
+    /// yet; whoever gives the file its name says what is.
+    ///
     /// - Throws: `commitInDoubt`, with the size written and the storage's
     ///   error, if the write fails in place; the storage's error if its
     ///   length cannot be asked, before anything is written.
@@ -738,6 +817,7 @@ public final class Database {
         let bytes = InlineArray<8, UInt8> { (output: inout OutputSpan<UInt8>) in
             output.appendBigEndian(fileSize)
         }
+        if inPlace { hasUnsyncedCommit = true }
         do throws(XitDBError) {
             try storage.write(bytes.span, at: header.fileSizePosition)
         } catch {
@@ -755,6 +835,7 @@ public final class Database {
         } catch {
             throw .commitNotSynced(error)
         }
+        hasUnsyncedCommit = false
     }
 
     /// Completes a transaction by appending a trailer for `root` and

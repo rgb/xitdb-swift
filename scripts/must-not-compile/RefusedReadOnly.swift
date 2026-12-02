@@ -41,6 +41,15 @@ func refusedWrites(database: ReadOnlyDatabase, source: Database, storage: FileSt
     _ = (writer, behind)
 }
 
+func refusedSyncs(database: ReadOnlyDatabase, snapshot: SnapshotDatabase) throws {
+    // A database that only reads commits nothing: it has no sync of its
+    // own, and none is owed through it. `Database.sync()` is the writer's.
+    try database.sync()  // must not compile: has no member 'sync'
+    _ = database.hasUnsyncedCommit  // must not compile: has no member 'hasUnsyncedCommit'
+    try snapshot.sync()  // must not compile: has no member 'sync'
+    _ = snapshot.hasUnsyncedCommit  // must not compile: has no member 'hasUnsyncedCommit'
+}
+
 func refusedOverAFileOpenedToBeRead(path: String, storage: ReadOnlyFileStorage, file: FileStorage, bytes: [UInt8]) throws {
     // No access opens a file storage read-only: a file opened to be read is
     // a type of its own.

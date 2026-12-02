@@ -172,6 +172,10 @@ func acceptedReads(path: String, source: Database) throws(XitDBError) -> UInt64 
     // It is a compaction's source, never its target.
     var offsets = MemoryOffsetMap()
     try database.compact(into: source, offsetMap: &offsets)
+    // The database that writes says whether its storage is owed a sync, and
+    // asks for it itself; the two that only read have neither
+    // (`RefusedReadOnly.swift`).
+    if source.hasUnsyncedCommit { try source.sync() }
 
     // The storage says how it reads and whether its path still leads to
     // its file, and is a storage to read wherever one is asked for; so is

@@ -271,6 +271,64 @@ import XitDBHashing
         #expect(record.ofTheDirectory.isEmpty)
     }
 
+    /// The database's own sync makes the directory's sync, and the
+    /// database says until then that a sync is owed: after the copy that
+    /// threw, and after a sync of its own that failed on the directory
+    /// again, with the storage's error as it came.
+    @Test(arguments: kinds)
+    func theDatabasesSyncMakesTheDirectorysSync(kind: StorageKind) throws {
+        let (copied, failed) = try Self.copiedWithItsDirectoryNotSynced(kind, .full)
+        let record = copied.record
+        #expect(copied.database.hasUnsyncedCommit)
+
+        record.directorySyncsFail = true
+        #expect(throws: XitDBError.storageFailure(errno: EIO)) { try copied.database.sync() }
+        #expect(record.ofTheDirectory == [failed])
+        #expect(copied.database.hasUnsyncedCommit)
+
+        record.directorySyncsFail = false
+        record.asked = []
+        try copied.database.sync()
+        #expect(record.ofTheDirectory == [Self.passed(failed)])
+        #expect(record.asked.last == Self.passed(failed))
+        #expect(record.asked.count == 2)
+        #expect(!copied.database.hasUnsyncedCommit)
+
+        record.asked = []
+        try copied.database.sync()
+        #expect(record.ofTheDirectory.isEmpty)
+        #expect(record.asked.count == 1)
+        #expect(try copied.directory.contents() == (try Self.new.get()))
+    }
+
+    /// A full copy onto a file that ends owes nothing, whatever was owed
+    /// before it: the new file was synced before it had the name, and the
+    /// directory after. One that fails before the new file has the name
+    /// leaves the old database, and what was owed as it was.
+    @Test(arguments: kinds)
+    func aCopyOntoAFileAndWhatIsOwed(kind: StorageKind) throws {
+        // a copy that does not end with a commit: refused, the old file stays
+        let cut = Array(try Self.old.get().dropLast(3))
+
+        let whole = try Self.copied(kind, .full, failingTheDirectorysSync: false)
+        #expect(whole.thrown == nil)
+        #expect(!whole.database.hasUnsyncedCommit)
+        #expect(throws: XitDBError.self) { try whole.database.applyReplicated(at: 0, bytes: cut) }
+        #expect(!whole.database.hasUnsyncedCommit)
+        #expect(try whole.directory.contents() == (try Self.new.get()))
+
+        let (copied, _) = try Self.copiedWithItsDirectoryNotSynced(kind, .full)
+        #expect(copied.database.hasUnsyncedCommit)
+        #expect(throws: XitDBError.self) { try copied.database.applyReplicated(at: 0, bytes: cut) }
+        #expect(copied.database.hasUnsyncedCommit)
+        #expect(try copied.directory.contents() == (try Self.new.get()))
+        #expect(copied.record.ofTheDirectory.isEmpty)
+
+        try copied.database.applyReplicated(at: 0, bytes: try Self.old.get())
+        #expect(!copied.database.hasUnsyncedCommit)
+        #expect(try copied.directory.contents() == (try Self.old.get()))
+    }
+
     /// Where the copy's own end synced the directory, nothing is owed: no
     /// commit and no sync of the storage asks for the directory again.
     @Test(arguments: kinds, [Durability.full, .ordered])

@@ -28,6 +28,15 @@ Everything starts at the root cursor, and a transaction groups writes. See <doc:
 - ``freeze()``
 - ``committedSize``
 
+### A commit that was not synced
+
+A commit whose last sync failed stands, and is not known to be on the disk: ``XitDBError/commitNotSynced(_:)``. The
+next commit that passes makes the sync good; a program with nothing more to commit asks the database for it. See
+<doc:Errors>.
+
+- ``sync()``
+- ``hasUnsyncedCommit``
+
 ### Snapshots
 
 A snapshot hands one commit to other threads and tasks, and a ``SnapshotDatabase`` reads it. See

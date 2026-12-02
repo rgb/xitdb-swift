@@ -61,7 +61,7 @@ struct CarriedForDescription: Error {
         ),
         (
             .nestedTopLevelWrite, "nestedTopLevelWrite", .program,
-            "a write through the root, or a new transaction, while a transaction is running"
+            "a write through the root, a new transaction, or a sync of the database, while a transaction is running"
         ),
         (
             .invalidDatabase, "invalidDatabase", .file,

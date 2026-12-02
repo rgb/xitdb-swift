@@ -383,7 +383,7 @@ extension XitDBError: CustomStringConvertible {
         case .expectedTxStart:
             "a write below the root, or a freeze, with no transaction running"
         case .nestedTopLevelWrite:
-            "a write through the root, or a new transaction, while a transaction is running"
+            "a write through the root, a new transaction, or a sync of the database, while a transaction is running"
         case .invalidDatabase:
             "the data is not a valid xitdb database"
         case .invalidVersion:

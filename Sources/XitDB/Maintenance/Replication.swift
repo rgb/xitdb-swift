@@ -537,12 +537,20 @@ extension Database {
         // the commit. If that fails with the replacement still under way,
         // the name was not given, and the old file is the database. If it
         // fails with the replacement ended, the new file has the name and
-        // the directory could not be synced: the commit stands.
+        // the directory could not be synced: the commit stands, and the
+        // storage is owed a sync, which makes the directory's too.
         do throws(XitDBError) {
             try storage.commitReplacement()
         } catch {
-            throw storage.isReplacing ? error : .commitNotSynced(error)
+            guard storage.isReplacing else {
+                hasUnsyncedCommit = true
+                throw .commitNotSynced(error)
+            }
+            throw error
         }
+        // The new file was synced before it had the name, and so is the
+        // directory now: nothing is owed, whatever the old file was owed.
+        hasUnsyncedCommit = false
     }
 
     /// Ends a copy from 0 that failed on a storage that writes the copy

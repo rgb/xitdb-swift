@@ -89,7 +89,8 @@ public enum XitDBError: Error, Sendable {
     /// transaction running.
     case expectedTxStart
 
-    /// A write through the root, or a new transaction, while one is running.
+    /// A write through the root, a new transaction, or a
+    /// ``Database/sync()``, while a transaction is running.
     case nestedTopLevelWrite
 
     /// The data is not a valid xitdb database.

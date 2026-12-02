@@ -123,6 +123,10 @@ public protocol WritableStorage: AnyObject, ReadableStorage {
     ///
     /// A database calls this twice for every commit, and says which of the
     /// two it is, because they need different things. See ``SyncPoint``.
+    /// It calls it once more, as after a root header, when a program asks
+    /// for ``Database/sync()``: no commit of that call's goes before it,
+    /// so a storage of your own must not take the point for a sign that
+    /// one has just been made.
     ///
     /// - Parameter point: Which of a commit's two syncs this is.
     /// - Throws: ``XitDBError/storageFailure(errno:)`` if the storage
