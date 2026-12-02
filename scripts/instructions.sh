@@ -8,9 +8,9 @@
 #   scripts/instructions.sh check [figures]
 #       runs the benchmark's four collections and a map's compaction in memory with
 #       the release build that is there (the gate calls this right after its plain
-#       release build), eight times with the stack at eight places (forty seconds),
-#       three reads through a mapped file five times (seventeen seconds) and a read
-#       through each of two snapshots three times (five seconds), and compares the least
+#       release build), eight times with the stack at eight places (twenty-five
+#       seconds), three reads through a mapped file five times (seventeen seconds) and a
+#       read through each of two snapshots five times (eight seconds), and compares the least
 #       instructions an operation took, line by line, with the figures. A line
 #       that takes more than a per cent more fails: ROSE, status 1. A line that takes
 #       more than a per cent less fails too and says to take the figures again: FELL,
@@ -171,6 +171,13 @@ measure_mapped() {
 # nothing in the gate counted a read through a snapshot at all, and whoever takes that
 # up again is held by them. An array list's lines do not move with the stack, so these
 # need no eight places either.
+#
+# Five runs, as for the lines through a mapped file and by the same reckoning (brief
+# 40): in twenty single runs of one binary the read through a snapshot of a mapped file
+# was at its lower figure twelve times and up to 5.7 instructions of 2,127 higher
+# (0.27%), and the one in memory at its lower figure fourteen times and up to 6.3 of
+# 1,587 higher (0.40%). No check of three showed either high; one rule for the five
+# lines that are not taken over eight places costs a check three seconds.
 measure_snapshot() {
     local run
     for run in $(seq "$1"); do
@@ -192,7 +199,7 @@ if [ "$mode" = pin ]; then
     measured=$(
         measure 2
         measure_mapped 5
-        measure_snapshot 3
+        measure_snapshot 5
     )
     [ "$(echo "$measured" | grep -c .)" -eq 18 ] || {
         echo "error: the benchmark printed $(echo "$measured" | grep -c .) lines with instructions, not eighteen" >&2
@@ -203,9 +210,9 @@ if [ "$mode" = pin ]; then
         echo "# scripts/instructions.sh holds the gate's plain release build to, within a per cent."
         echo "# Thirteen lines in memory, a map's compaction the last of them, the least a line"
         echo "# over eight places of the stack, twice;"
-        echo "# three reads through a mapped file (\`mapped_\`), the least of five runs, and a"
-        echo "# list's read by index through a snapshot of a mapped file and of a database in"
-        echo "# memory (\`snapshot_\`), the least of three. Taken with \`scripts/instructions.sh pin\`; take them again on"
+        echo "# three reads through a mapped file (\`mapped_\`) and a list's read by index through"
+        echo "# a snapshot of a mapped file and of a database in memory (\`snapshot_\`), the least"
+        echo "# of five runs. Taken with \`scripts/instructions.sh pin\`; take them again on"
         echo "# another toolchain, processor or major version of the system."
         echo "toolchain: $toolchain"
         echo "system: $system"
@@ -248,7 +255,7 @@ fi
 measured=$(
     measure 1
     measure_mapped 5
-    measure_snapshot 3
+    measure_snapshot 5
 )
 # Each line beside its figure; the status says whether any rose or fell past the tolerance.
 status=0
