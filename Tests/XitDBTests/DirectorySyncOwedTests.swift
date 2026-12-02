@@ -41,10 +41,11 @@ import XitDBHashing
     }
 
     /// The syncs a storage asks for, in order, and whether those of the
-    /// directory fail.
+    /// directory fail, or the giving of a name.
     final class Record {
         var asked: [Asked] = []
         var directorySyncsFail = false
+        var renamesFail = false
 
         var ofTheDirectory: [Asked] { asked.filter(\.isOfTheDirectory) }
 
@@ -54,6 +55,10 @@ import XitDBHashing
                 let returned = Platform.syncFile(descriptor, call)
                 asked.append(.file(call, returned: returned))
                 return returned
+            }
+            calls.rename = { [self] (source: String, destination: String) throws(XitDBError) in
+                if renamesFail { throw .storageFailure(errno: EIO) }
+                try Platform.renameFile(source, to: destination)
             }
             calls.syncDirectory = { [self] (path: String, call: SyncCall) in
                 let returned = directorySyncsFail ? EIO : Platform.syncDirectory(of: path, call)
@@ -304,26 +309,39 @@ import XitDBHashing
     /// A full copy onto a file that ends owes nothing, whatever was owed
     /// before it: the new file was synced before it had the name, and the
     /// directory after. One that fails before the new file has the name
-    /// leaves the old database, and what was owed as it was.
+    /// leaves the old database, and what was owed as it was: a copy whose
+    /// bytes do not end with a commit, which is refused before the new
+    /// file's root header is written, and one whose new file is whole and
+    /// synced and cannot be given the name.
     @Test(arguments: kinds)
     func aCopyOntoAFileAndWhatIsOwed(kind: StorageKind) throws {
-        // a copy that does not end with a commit: refused, the old file stays
         let cut = Array(try Self.old.get().dropLast(3))
+        let failure = XitDBError.storageFailure(errno: EIO)
+        /// The two copies that do not end, each leaving the new database
+        /// under the name.
+        func copiesThatDoNotEnd(_ copied: Copied, owed: Bool) throws {
+            #expect(throws: XitDBError.self) { try copied.database.applyReplicated(at: 0, bytes: cut) }
+            #expect(copied.database.hasUnsyncedCommit == owed)
+            copied.record.renamesFail = true
+            #expect(throws: failure) { try copied.database.applyReplicated(at: 0, bytes: try Self.old.get()) }
+            copied.record.renamesFail = false
+            #expect(copied.database.hasUnsyncedCommit == owed)
+            #expect(try copied.directory.contents() == (try Self.new.get()))
+            #expect(try Self.number(at: copied.directory.path()) == 40)
+        }
 
+        // nothing owed before
         let whole = try Self.copied(kind, .full, failingTheDirectorysSync: false)
         #expect(whole.thrown == nil)
         #expect(!whole.database.hasUnsyncedCommit)
-        #expect(throws: XitDBError.self) { try whole.database.applyReplicated(at: 0, bytes: cut) }
-        #expect(!whole.database.hasUnsyncedCommit)
-        #expect(try whole.directory.contents() == (try Self.new.get()))
+        try copiesThatDoNotEnd(whole, owed: false)
 
+        // a sync owed before
         let (copied, _) = try Self.copiedWithItsDirectoryNotSynced(kind, .full)
         #expect(copied.database.hasUnsyncedCommit)
-        #expect(throws: XitDBError.self) { try copied.database.applyReplicated(at: 0, bytes: cut) }
-        #expect(copied.database.hasUnsyncedCommit)
-        #expect(try copied.directory.contents() == (try Self.new.get()))
-        #expect(copied.record.ofTheDirectory.isEmpty)
+        try copiesThatDoNotEnd(copied, owed: true)
 
+        // and a copy that ends
         try copied.database.applyReplicated(at: 0, bytes: try Self.old.get())
         #expect(!copied.database.hasUnsyncedCommit)
         #expect(try copied.directory.contents() == (try Self.old.get()))
