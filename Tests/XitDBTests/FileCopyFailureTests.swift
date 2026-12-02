@@ -287,6 +287,14 @@ final class CountedFileCalls {
             // whole copy made at that place
             #expect(copy.counted.failed == calls[index], "\(step)")
             let expected = copy.thrown == nil || copy.renamed ? new : old
+            // What the copy threw says which it is: a failure once the new
+            // file has the name is a commit that stands and is not synced,
+            // and one before it committed nothing and is thrown as it came,
+            // the write of the new file's root header among them.
+            if let thrown = copy.thrown {
+                #expect((thrown.kind == .commit) == copy.renamed, "\(step): \(thrown)")
+                #expect((thrown.code == .commitNotSynced) == copy.renamed, "\(step): \(thrown)")
+            }
 
             try Self.theWritersObjectIs(expected, copy, step)
             try Self.aReaderOpens(expected, copy, step)

@@ -176,9 +176,23 @@ import Testing
         return try subject.stored()
     }
 
+    /// What a transaction throws when one of its writes fails: the
+    /// storage's error as it came, but for the last write, which is the
+    /// root header's and the commit itself. Its failure leaves the commit
+    /// in doubt, and the error carries the size the database has if the
+    /// commit stands, with the storage's error inside.
+    private static func thrown(atWrite failing: Int, of golden: Golden) -> XitDBError {
+        failing == golden.writes
+            ? .commitInDoubt(committedSizeIfItStands: UInt64(golden.final.count), FaultInjectingStorage.failure)
+            : FaultInjectingStorage.failure
+    }
+
     /// A write that fails, whichever one it is, leaves the storage exactly as
     /// it was after the last commit, and the same transaction then succeeds
-    /// and leaves exactly what it would have left without the failure.
+    /// and leaves exactly what it would have left without the failure. The
+    /// root header's write among them: this storage writes none of a write
+    /// that fails, so the commit that its failure leaves in doubt does not
+    /// stand.
     @Test(arguments: StorageKind.allCases, FormatVersion.allCases)
     func aFailureAtEachWriteLeavesTheLastCommit(kind: StorageKind, version: FormatVersion) throws {
         let golden = Self.golden(version)
@@ -186,7 +200,9 @@ import Testing
         for failing in 1...golden.writes {
             let (subject, faulty, database) = try populated(kind, version)
             faulty.faults = [.failWrite(faulty.writeCount + failing)]
-            #expect(throws: FaultInjectingStorage.failure, "write \(failing)") { try Self.transaction(database) }
+            #expect(throws: Self.thrown(atWrite: failing, of: golden), "write \(failing)") {
+                try Self.transaction(database)
+            }
 
             #expect(try database.committedSize == UInt64(golden.base.count), "write \(failing)")
             #expect(try stored(subject) == golden.base, "write \(failing)")
@@ -214,7 +230,9 @@ import Testing
         for failing in 1...golden.writes {
             let (subject, faulty, database) = try populated(kind, version)
             faulty.faults = [.cutWriteShort(faulty.writeCount + failing, keeping: 1)]
-            #expect(throws: FaultInjectingStorage.failure, "write \(failing)") { try Self.transaction(database) }
+            #expect(throws: Self.thrown(atWrite: failing, of: golden), "write \(failing)") {
+                try Self.transaction(database)
+            }
 
             #expect(try database.committedSize == UInt64(golden.base.count), "write \(failing)")
             #expect(try stored(subject) == golden.base, "write \(failing)")
@@ -245,14 +263,16 @@ import Testing
     }
 
     /// The second sync comes after the root header is rewritten. If it
-    /// fails, the failure is reported, but the commit is already in the
-    /// storage: what is not known is whether it would survive a power loss.
+    /// fails, the failure is reported as a commit that stands and is not
+    /// synced, with the storage's error inside: the commit is already in
+    /// the storage, and what is not known is whether it would survive a
+    /// power loss.
     @Test(arguments: StorageKind.allCases, FormatVersion.allCases)
     func aFailedSyncAfterTheRootHeaderIsReportedAndTheCommitStands(kind: StorageKind, version: FormatVersion) throws {
         let golden = Self.golden(version)
         let (subject, faulty, database) = try populated(kind, version)
         faulty.faults = [.failSync(faulty.syncCount + 2)]
-        #expect(throws: FaultInjectingStorage.failure) { try Self.transaction(database) }
+        #expect(throws: XitDBError.commitNotSynced(FaultInjectingStorage.failure)) { try Self.transaction(database) }
 
         #expect(try database.committedSize == UInt64(golden.final.count))
         try Self.expectTransaction(database)
@@ -314,9 +334,10 @@ import Testing
         let database = try Self.open(faulty, FixedRandom(Self.commitIDs), version)
         try Self.populate(database)
 
-        // seven of the committed size's eight bytes arrive
+        // seven of the committed size's eight bytes arrive: the commit is
+        // in doubt, and the size it would have is the one the error carries
         faulty.faults = [.cutWriteShort(faulty.writeCount + golden.writes, keeping: 7)]
-        #expect(throws: FaultInjectingStorage.failure) { try Self.transaction(database) }
+        #expect(throws: Self.thrown(atWrite: golden.writes, of: golden)) { try Self.transaction(database) }
 
         let oldSize = UInt64(golden.base.count)
         let newSize = UInt64(golden.final.count)
@@ -399,14 +420,21 @@ import Testing
 
     /// A root header that has to be mended, with nothing to cut: the
     /// recovery fails at the write of it, as every write to a read-only
-    /// file fails, and the file is as it was.
+    /// file fails, and the file is as it was. The write is the one that
+    /// recovers the file, as a commit's is the commit, so its failure is
+    /// reported as that write's always is, in doubt with the size the
+    /// header would have named, though a file that is not open for writing
+    /// has taken none of it: the library does not read a storage's error.
     @Test(arguments: [false, true])
     func aRootHeaderToMendFailsAtItsWrite(buffered: Bool) throws {
         let (good, _) = try Self.threeMoments()
         var torn = good
         torn.replaceSubrange(24..<32, with: zeros(8))
         let (directory, storage) = try Self.opened(torn, buffered: buffered)
-        #expect(throws: XitDBError.storageFailure(errno: Platform.notOpenForWriting)) {
+        #expect(
+            throws: XitDBError.commitInDoubt(
+                committedSizeIfItStands: UInt64(good.count), .storageFailure(errno: Platform.notOpenForWriting))
+        ) {
             try Database.recover(storage)
         }
         #expect(try directory.contents() == torn)

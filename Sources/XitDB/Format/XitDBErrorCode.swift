@@ -159,6 +159,12 @@ extension XitDBError {
         /// The code of ``XitDBError/lockHeld``.
         case lockHeld
 
+        /// The code of ``XitDBError/commitNotSynced(_:)``.
+        case commitNotSynced
+
+        /// The code of ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``.
+        case commitInDoubt
+
         /// Whose an error of this code is: the heading it has in
         /// <doc:Errors>.
         ///
@@ -191,6 +197,8 @@ extension XitDBError {
                 .file
             case .maxSizeExceeded, .storageFailure, .lockHeld:
                 .storage
+            case .commitNotSynced, .commitInDoubt:
+                .commit
             case .callerError:
                 .caller
             }
@@ -239,7 +247,7 @@ extension XitDBError {
             case .indexOutOfRange, .emptyLastMoment, .storageNotEmpty, .storageFailure, .callerError, .invalidCount,
                 .staleCursor, .immutableBytes, .byteWriterOpen, .snapshotOverwritten, .memoryMapNeedsLock,
                 .subCollectionSnapshot, .structuralSlot, .poisonedTransaction, .noKeyHashing, .invalidUTF8,
-                .untrustedRootHeader, .storageClosed, .lockHeld:
+                .untrustedRootHeader, .storageClosed, .lockHeld, .commitNotSynced, .commitInDoubt:
                 nil
             }
         }
@@ -295,6 +303,8 @@ extension XitDBError {
         case .storageClosed: .storageClosed
         case .overflow: .overflow
         case .lockHeld: .lockHeld
+        case .commitNotSynced: .commitNotSynced
+        case .commitInDoubt: .commitInDoubt
         }
     }
 
@@ -317,14 +327,23 @@ extension XitDBError {
 
         /// The system refused (a full disk, a lock that is held, memory it
         /// would not give) or a limit was met. The transaction rolled back
-        /// and the database is as it was: mend the cause and try again.
-        /// The one exception is a failure of a commit's second sync, after
-        /// which the commit stands: see <doc:Errors>.
+        /// and the database is as it was: mend the cause and try again. A
+        /// failure at the end of a commit, after which the transaction did
+        /// not simply roll back, is not of this kind: it is ``commit``.
         case storage
 
         /// An error of the caller's own, carried: take it out of
         /// ``XitDBError/callerError(_:)`` and handle it as that error.
         case caller
+
+        /// The storage failed at the end of a commit, and the transaction
+        /// did not simply roll back: after
+        /// ``XitDBError/commitNotSynced(_:)`` the commit stands, and after
+        /// ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it may.
+        /// Do not answer it as a ``storage`` error is answered, with "try
+        /// again": what was to be written is written, or may be. Each case
+        /// says how to go on, and has the storage's own error inside.
+        case commit
     }
 
     /// Whose the error is, which is its code's ``Code/kind``: the heading
@@ -439,6 +458,11 @@ extension XitDBError: CustomStringConvertible {
             "a size would pass the largest it can be, 2^64 - 1"
         case .lockHeld:
             "the file is locked by another opener, and the lock asked for could not be had"
+        case .commitNotSynced(let error):
+            "the commit stands, but the sync after it failed: \(error)"
+        case .commitInDoubt(let size, let error):
+            "the storage failed while the commit's root header was written, so the commit may stand, "
+                + "with a committed size of \(size), or not: \(error)"
         }
     }
 }
@@ -459,6 +483,9 @@ extension XitDBError: CustomDebugStringConvertible {
         case .storageFailure(let errno): "\(code.rawValue)(errno: \(errno))"
         case .callerError(let error): "\(code.rawValue)(\(String(reflecting: error)))"
         case .untrustedRootHeader(let lastVerified): "\(code.rawValue)(lastVerified: \(lastVerified))"
+        case .commitNotSynced(let error): "\(code.rawValue)(\(String(reflecting: error)))"
+        case .commitInDoubt(let size, let error):
+            "\(code.rawValue)(committedSizeIfItStands: \(size), \(String(reflecting: error)))"
         case .unexpectedTag, .keyNotFound, .indexOutOfRange, .writeNotAllowed, .cursorNotWritable, .expectedTxStart,
             .nestedTopLevelWrite, .invalidDatabase, .invalidVersion, .invalidHashSize, .truncatedDatabase,
             .invalidEnumTag, .invalidBTreeNode, .invalidBTreeNodeKind, .invalidRange, .invalidLength, .targetNotEmpty,

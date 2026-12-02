@@ -247,7 +247,13 @@ public final class Database {
     ///   ``XitDBError/invalidHashSize`` if `hashSize` is 0 or more than
     ///   65535, or if the storage holds an unfinished creation of a
     ///   database with another hash size, which is left as it is; and
-    ///   ``XitDBError/storageFailure(errno:)`` if the storage fails.
+    ///   ``XitDBError/storageFailure(errno:)`` if the storage fails. A
+    ///   creation ends with the database's first commit, of an empty root,
+    ///   so a failure at the end of it is
+    ///   ``XitDBError/commitNotSynced(_:)``, after which the storage holds
+    ///   the new database, to be opened, or
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, after
+    ///   which it holds that or a creation that did not finish.
     public convenience init(
         creating storage: any WritableStorage,
         hashSize: Int,
@@ -501,7 +507,7 @@ public final class Database {
         // The first commit's ID is zero, so a new database's bytes
         // depend only on its header.
         try commitRoot(Slot(), commitID: 0)
-        try storage.sync(.afterRootHeader)
+        try syncAfterTheRootHeader()
     }
 
     /// The engine under a ``SnapshotDatabase``: a database over a snapshot's
@@ -707,17 +713,50 @@ public final class Database {
     /// `writeRootHeader`. Those eight bytes are all a commit rewrites; in a
     /// version 1 file the copy of the root slot before them is left as it
     /// is.
-    func writeRootHeader() throws(XitDBError) {
+    ///
+    /// This is the commit, so a failure of the write itself leaves it in
+    /// doubt: the storage may have written none of the eight bytes, all
+    /// or some.
+    ///
+    /// - Parameter inPlace: Whether the storage's bytes are the database a
+    ///   reader sees, as they are but in a file that a full copy is being
+    ///   written into and that has no name yet: a failure there commits
+    ///   nothing, since the old file is the database until the new one is
+    ///   given its name, and is thrown as it came.
+    /// - Throws: `commitInDoubt`, with the size written and the storage's
+    ///   error, if the write fails in place; the storage's error if its
+    ///   length cannot be asked, before anything is written.
+    func writeRootHeader(inPlace: Bool = true) throws(XitDBError) {
         let fileSize = try storage.length
         let bytes = InlineArray<8, UInt8> { (output: inout OutputSpan<UInt8>) in
             output.appendBigEndian(fileSize)
         }
-        try storage.write(bytes.span, at: header.fileSizePosition)
+        do throws(XitDBError) {
+            try storage.write(bytes.span, at: header.fileSizePosition)
+        } catch {
+            throw inPlace ? .commitInDoubt(committedSizeIfItStands: fileSize, error) : error
+        }
+    }
+
+    /// The second sync of a commit, which makes the root header durable.
+    /// The commit is made by then, so a failure here does not undo it.
+    ///
+    /// - Throws: `commitNotSynced`, with the storage's error.
+    func syncAfterTheRootHeader() throws(XitDBError) {
+        do throws(XitDBError) {
+            try storage.sync(.afterRootHeader)
+        } catch {
+            throw .commitNotSynced(error)
+        }
     }
 
     /// Completes a transaction by appending a trailer for `root` and
     /// rewriting the root header to point at it. The caller syncs afterwards
-    /// to make the header itself durable.
+    /// to make the header itself durable, with ``syncAfterTheRootHeader()``.
+    ///
+    /// - Throws: `commitInDoubt` if the root header's write fails, and the
+    ///   storage's error as it came for a failure before it, which commits
+    ///   nothing.
     func commitRoot(_ root: Slot, commitID: UInt64) throws(XitDBError) {
         let trailerPosition = try storage.length
         let trailer = RootTrailer(fileID: header.fileID, position: trailerPosition, root: root, commitID: commitID)

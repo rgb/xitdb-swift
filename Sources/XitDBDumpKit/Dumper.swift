@@ -333,6 +333,12 @@ package struct Dumper {
         switch error {
         case .storageFailure(let errno): "\(error.code.rawValue)(errno: \(errno))"
         case .untrustedRootHeader(let lastVerified): "\(error.code.rawValue)(lastVerified: \(lastVerified))"
+        // A reader commits nothing, so the listing never meets these two;
+        // they are written as the others are, with the error inside by its
+        // own word.
+        case .commitNotSynced(let inside): "\(error.code.rawValue)(\(word(for: inside)))"
+        case .commitInDoubt(let size, let inside):
+            "\(error.code.rawValue)(committedSizeIfItStands: \(size), \(word(for: inside)))"
         default: error.code.rawValue
         }
     }

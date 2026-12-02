@@ -50,7 +50,7 @@ on Apple's platforms, with the type's name and a number. A program that depends 
 imports it gets the line, with the system's words for a storage failure's number after it; the conformance to `LocalizedError`
 is there.
 
-Its ``XitDBError/kind`` says whose it is, one ``XitDBError/Kind`` for each of the four headings below, for a program that
+Its ``XitDBError/kind`` says whose it is, one ``XitDBError/Kind`` for each of the five headings below, for a program that
 treats the errors of a kind alike. It is the code's ``XitDBError/Code/kind``. A case has one kind, by its commoner meaning;
 where a case has a second meaning under another heading, the text below says so and the kind does not.
 
@@ -119,9 +119,24 @@ disk, and `EINVAL` for a path with a NUL byte in it and, from `XitDBFoundation`,
 opener waits and opens again, or says that a writer is running. ``XitDBError/maxSizeExceeded`` is a write that would pass a
 memory storage's limit, which is the machine's physical memory where none was named, or what an array can hold if it has
 none. Their ``XitDBError/kind`` is
-``XitDBError/Kind/storage``. A transaction that fails this way rolls back like any other. The exception is the second sync of a
-commit, which comes after the root header has been rewritten. If that one fails, the call throws, and the commit stands, but it
-may not survive a crash or a power loss.
+``XitDBError/Kind/storage``. A transaction that fails this way rolls back like any other, and the database is as it was: mend
+the cause and try again. A failure of the storage at the end of a commit is not of this kind, and is next.
+
+### The end of a commit
+
+A call that commits ends by rewriting the root header, which is the commit, and syncing the storage once more. A failure of
+the storage there is no rollback, and has two cases of its own, each with the storage's error inside; their
+``XitDBError/kind`` is ``XitDBError/Kind/commit``. ``XitDBError/commitNotSynced(_:)`` is a failure of that last sync: the commit
+stands, the database reads it, and what is not known is whether it survives a crash of the system or a power loss.
+``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` is a failure of the root header's own write: the commit may stand, and
+``Database/committedSize``, once the storage reads again, says whether it does, being the size the error carries if so, and the
+size from before if not. Any other error means that the call committed nothing. Do not answer either of the two as a storage
+error is answered, by running the transaction again.
+
+Through a ``BufferedFileStorage`` the root header's bytes go into the storage's buffer and reach the file in that last sync's
+flush. So after ``XitDBError/commitNotSynced(_:)`` the commit stands for the database that made it, which reads the buffer,
+while the file may not have it yet: a reader in another process goes on seeing the commit before it until a later flush, the
+next commit's or one the program asks for, writes the bytes.
 
 ### Your own types
 

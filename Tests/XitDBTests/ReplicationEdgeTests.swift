@@ -592,16 +592,21 @@ private struct AskedSource: ByteSource {
         #expect(try replica.committedSize == Self.newSize)
         #expect(try faulty.length == committed)
 
-        // the root header's write fails: the same
+        // the root header's write fails: the commit is in doubt, and here
+        // none of it was written, so the same
         faulty.faults = [.failWrite(faulty.writeCount + 2)]
-        #expect(throws: failure) { try replica.applyReplicated(at: Self.newSize, bytes: tail) }
+        #expect(throws: XitDBError.commitInDoubt(committedSizeIfItStands: committed, failure)) {
+            try replica.applyReplicated(at: Self.newSize, bytes: tail)
+        }
         #expect(try replica.committedSize == Self.newSize)
         #expect(try faulty.length == committed)
 
         // the sync after the root header fails: the commit is made, and the
-        // error reported
+        // error says so
         faulty.faults = [.failSync(faulty.syncCount + 2)]
-        #expect(throws: failure) { try replica.applyReplicated(at: Self.newSize, bytes: tail) }
+        #expect(throws: XitDBError.commitNotSynced(failure)) {
+            try replica.applyReplicated(at: Self.newSize, bytes: tail)
+        }
         #expect(try replica.committedSize == committed)
         #expect(try readCommitted(replica, from: 0, to: committed) == whole)
         #expect(try replica.replicaState == (try source.replicaState))
@@ -612,7 +617,10 @@ private struct AskedSource: ByteSource {
         let otherWhole = try readCommitted(otherSource, from: 0, to: try otherSource.committedSize)
         typealias Fault = FaultInjectingStorage.Fault
         // each with the length it leaves, the file ID the replica has
-        // afterwards, and what its committed size raises
+        // afterwards, and what its committed size raises. The last is the
+        // write that commits the copy, whose failure leaves it in doubt;
+        // the others are thrown as they came.
+        let inDoubt = "the committed size's write"
         let steps: [(String, (FaultInjectingStorage) -> Fault, UInt64, UInt64, XitDBError)] = [
             // nothing of the source is in the storage yet, so the replica
             // keeps its own header, over a storage that was emptied
@@ -625,7 +633,7 @@ private struct AskedSource: ByteSource {
                 6, .invalidDatabase
             ),
             ("the sync before the committed size", { .failSync($0.syncCount + 2) }, committed, 6, .invalidDatabase),
-            ("the committed size's write", { .failWrite($0.writeCount + 4) }, committed, 6, .invalidDatabase),
+            (inDoubt, { .failWrite($0.writeCount + 4) }, committed, 6, .invalidDatabase),
         ]
         for (what, fault, length, fileID, error) in steps {
             faulty.faults = []
@@ -633,7 +641,9 @@ private struct AskedSource: ByteSource {
             try #require(replica.header.fileID == 9, "\(what)")
 
             faulty.faults = [fault(faulty)]
-            #expect(throws: failure, "\(what)") { try replica.applyReplicated(at: 0, bytes: whole) }
+            let thrown =
+                what == inDoubt ? XitDBError.commitInDoubt(committedSizeIfItStands: committed, failure) : failure
+            #expect(throws: thrown, "\(what)") { try replica.applyReplicated(at: 0, bytes: whole) }
             #expect(try faulty.length == length, "\(what)")
             // the replica is the source's database once the source's header
             // is in its storage
@@ -643,11 +653,11 @@ private struct AskedSource: ByteSource {
         }
 
         // the sync after the committed size fails: the copy is made, and
-        // the error reported
+        // the error says so
         faulty.faults = []
         try replica.applyReplicated(at: 0, bytes: otherWhole)
         faulty.faults = [.failSync(faulty.syncCount + 3)]
-        #expect(throws: failure) { try replica.applyReplicated(at: 0, bytes: whole) }
+        #expect(throws: XitDBError.commitNotSynced(failure)) { try replica.applyReplicated(at: 0, bytes: whole) }
         #expect(replica.header.fileID == 6)
         #expect(try replica.committedSize == committed)
         #expect(try replica.replicaState == (try source.replicaState))

@@ -433,7 +433,8 @@ extension Cursor where Access == ReadWrite {
     /// On a root cursor this is a transaction: it commits when the path has
     /// finished, and everything it wrote is discarded if an error leaves
     /// it before the commit. An error from the storage's sync after the
-    /// commit is thrown too, but the commit stands, as in Zig.
+    /// commit is thrown too, as `commitNotSynced`, but the commit stands,
+    /// as in Zig; one from the root header's write is `commitInDoubt`.
     ///
     /// The cursor itself is not changed. The result is a new cursor at the
     /// slot the path arrived at.
@@ -569,7 +570,9 @@ extension Cursor where Access == ReadWrite {
         // ends: there is no transaction left by then.
         if engine.commitCount != commitsBefore {
             do throws(XitDBError) {
-                try engine.storage.sync(.afterRootHeader)
+                // A failure here is thrown as a commit that stands and is
+                // not synced, and nothing is discarded for it.
+                try engine.syncAfterTheRootHeader()
             } catch {
                 throw lift(error)
             }
@@ -594,7 +597,14 @@ extension Cursor where Access == ReadWrite {
     ///   before the last freeze of this transaction or from an earlier
     ///   transaction, ``XitDBError/poisonedTransaction`` if an earlier
     ///   operation of the transaction failed after writing, or
-    ///   ``XitDBError/storageFailure(errno:)`` if the storage fails.
+    ///   ``XitDBError/storageFailure(errno:)`` if the storage fails. On a
+    ///   root cursor, where the write is a transaction, a failure at the
+    ///   end of its commit is
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` or
+    ///   ``XitDBError/commitNotSynced(_:)``, as
+    ///   ``Database/withTransaction(_:)`` says, and so it is for every
+    ///   write through a root cursor and for a collection's write that is
+    ///   a transaction of its own.
     public mutating func write(_ data: WritableData) throws(XitDBError) {
         let path: InlineArray<1, PathPart> = [.write(data)]
         update(to: try writePath(path.span))
@@ -844,10 +854,16 @@ extension Database {
     /// through, and gives what it returns.
     ///
     /// The transaction commits when `body` returns. If `body` throws,
-    /// everything it wrote is discarded and the database is as it was. One
-    /// error is not a rollback: if the storage fails in the sync after the
-    /// commit, the error is thrown, but the commit stands, as in the
-    /// original.
+    /// everything it wrote is discarded and the database is as it was, and
+    /// so it is after any other error but two, which say that the failure
+    /// came at the end of the commit. If the storage fails in the sync
+    /// after the commit, the commit stands, as in the original, and the
+    /// error is ``XitDBError/commitNotSynced(_:)``. If it fails in the
+    /// write of the root header, which is the commit, the error is
+    /// ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, with the
+    /// committed size that says, once the storage reads again, whether the
+    /// commit stands. The original throws the storage's error for all of
+    /// these, and does not say which it was.
     ///
     /// An operation in `body` that fails after it has written to the storage
     /// poisons the transaction: every further write and the commit are refused
@@ -880,8 +896,12 @@ extension Database {
     /// - Throws: ``XitDBError/nestedTopLevelWrite`` if a transaction is
     ///   already in progress, ``XitDBError/poisonedTransaction`` in place of
     ///   the commit if an operation in `body` poisoned it,
-    ///   ``XitDBError/storageFailure(errno:)`` if the storage fails, and
-    ///   whatever `body` throws.
+    ///   ``XitDBError/storageFailure(errno:)`` if the storage fails before
+    ///   the commit, ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``
+    ///   if it fails in the commit's own write,
+    ///   ``XitDBError/commitNotSynced(_:)`` if it fails in the sync after
+    ///   it, and whatever `body` throws. Only after the last two can the
+    ///   transaction have committed.
     @discardableResult
     public func withTransaction<Result>(_ body: (inout Cursor<ReadWrite>) throws -> Result) throws -> Result {
         let path: InlineArray<1, PathPart> = [.ctx]

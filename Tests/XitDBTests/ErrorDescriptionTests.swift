@@ -208,6 +208,16 @@ struct CarriedForDescription: Error {
             "the file is locked by another opener, and the lock asked for could not be had"
         ),
         (
+            .commitNotSynced(.storageFailure(errno: 5)), "commitNotSynced(storageFailure(errno: 5))", .commit,
+            "the commit stands, but the sync after it failed: the storage failed with system error 5"
+        ),
+        (
+            .commitInDoubt(committedSizeIfItStands: 4096, .storageFailure(errno: 5)),
+            "commitInDoubt(committedSizeIfItStands: 4096, storageFailure(errno: 5))", .commit,
+            "the storage failed while the commit's root header was written, so the commit may stand, "
+                + "with a committed size of 4096, or not: the storage failed with system error 5"
+        ),
+        (
             .callerError(CarriedForDescription(number: 3)), "callerError(XitDBTests.CarriedForDescription(number: 3))",
             .caller,
             "an error of the caller's own: CarriedForDescription(number: 3)"
@@ -236,12 +246,13 @@ struct CarriedForDescription: Error {
         let start = try #require(source.range(of: "public enum XitDBError: Error, Sendable {"))
         let end = try #require(source.range(of: "\n}\n", range: start.upperBound..<source.endIndex))
         let declared = source[start.upperBound..<end.lowerBound].components(separatedBy: "\n")
-            .filter { $0.hasPrefix("    case ") }
+            .filter { $0.hasPrefix("    case ") || $0.hasPrefix("    indirect case ") }
+            .map { $0.replacing("    indirect case ", with: "    case ") }
             .map { String($0.dropFirst("    case ".count).prefix { $0.isLetter || $0.isNumber }) }
-        #expect(declared.count == 44)
+        #expect(declared.count == 46)
         #expect(XitDBError.Code.allCases.map(\.rawValue) == declared)
-        #expect(Set(declared).count == 44)
-        #expect(Self.table.count == 44)
+        #expect(Set(declared).count == 46)
+        #expect(Self.table.count == 46)
         #expect(Set(Self.table.map(Self.caseName)) == Set(declared))
     }
 
@@ -251,13 +262,13 @@ struct CarriedForDescription: Error {
     /// list the equality's test keeps, which a switch with no default
     /// holds to the enumeration.
     @Test func everyErrorHasTheCodeOfItsCase() {
-        #expect(Self.table.count == 44)
+        #expect(Self.table.count == 46)
         for row in Self.table {
             #expect(row.error.code.rawValue == Self.caseName(row))
             #expect(XitDBError.Code(rawValue: Self.caseName(row)) == row.error.code)
         }
         #expect(Set(Self.table.map(\.error.code)) == Set(XitDBError.Code.allCases))
-        #expect(XitDBError.Code.allCases.count == 44)
+        #expect(XitDBError.Code.allCases.count == 46)
         #expect(Set(ErrorEqualityTests.everyCase.map(\.code)) == Set(XitDBError.Code.allCases))
         #expect(ErrorEqualityTests.everyCase.count == XitDBError.Code.allCases.count)
     }
@@ -318,7 +329,7 @@ struct CarriedForDescription: Error {
         }
     }
 
-    /// The four kinds, by a switch with no default, so that a fifth has to
+    /// The five kinds, by a switch with no default, so that a sixth has to
     /// be put here.
     private static func heading(of kind: XitDBError.Kind) -> String {
         switch kind {
@@ -326,6 +337,7 @@ struct CarriedForDescription: Error {
         case .file: "The file"
         case .storage: "The storage"
         case .caller: "Your own types"
+        case .commit: "The end of a commit"
         }
     }
 
@@ -336,15 +348,16 @@ struct CarriedForDescription: Error {
         case .file: "file"
         case .storage: "storage"
         case .caller: "caller"
+        case .commit: "commit"
         }
     }
 
-    /// The Errors article groups the cases under four headings, and a kind
+    /// The Errors article groups the cases under five headings, and a kind
     /// is a heading: the cases the article lists under a heading are the
     /// cases of that heading's kind, no more and no fewer, and every case
     /// is under one. The article says each list's kind itself, in the
     /// paragraph that lists it, which is the first of its section: the
-    /// four headings, and "Cases you will not see", which are the
+    /// five headings, and "Cases you will not see", which are the
     /// program's.
     ///
     /// The article's words are taken back to cases: a link to a member of
@@ -385,7 +398,7 @@ struct CarriedForDescription: Error {
         }
 
         var listed: [XitDBError.Kind: Set<XitDBError.Code>] = [:]
-        for kind in [XitDBError.Kind.program, .file, .storage, .caller] {
+        for kind in [XitDBError.Kind.program, .file, .storage, .commit, .caller] {
             let heading = Self.heading(of: kind)
             let section = try #require(sections.first { $0.heading == heading }, "no heading \(heading)")
             let links = linked(section.paragraph)
@@ -405,31 +418,35 @@ struct CarriedForDescription: Error {
 
         // No other section says of a list that it is a kind.
         let saying = sections.filter { !linked($0.paragraph).kinds.isEmpty }.map(\.heading)
-        #expect(saying == ["Your program", "The file", "The storage", "Your own types", "Cases you will not see"])
+        #expect(
+            saying == [
+                "Your program", "The file", "The storage", "The end of a commit", "Your own types",
+                "Cases you will not see",
+            ])
 
-        for kind in [XitDBError.Kind.program, .file, .storage, .caller] {
+        for kind in [XitDBError.Kind.program, .file, .storage, .commit, .caller] {
             let ofTheKind = Set(XitDBError.Code.allCases.filter { $0.kind == kind })
             #expect(listed[kind] == ofTheKind, "\(Self.heading(of: kind))")
         }
-        #expect(listed.values.reduce(0) { $0 + $1.count } == 44)
+        #expect(listed.values.reduce(0) { $0 + $1.count } == 46)
     }
 
     // MARK: The original's name
 
-    /// The nineteen codes of the port's own, which the original has no
+    /// The twenty-one codes of the port's own, which the original has no
     /// error of that meaning for under a name of its own.
     static let thePortsOwn: Set<XitDBError.Code> = [
         .indexOutOfRange, .storageFailure, .callerError, .untrustedRootHeader, .poisonedTransaction, .staleCursor,
         .immutableBytes, .byteWriterOpen, .structuralSlot, .emptyLastMoment, .storageNotEmpty, .invalidCount,
         .invalidUTF8, .noKeyHashing, .subCollectionSnapshot, .snapshotOverwritten, .memoryMapNeedsLock,
-        .storageClosed, .lockHeld,
+        .storageClosed, .lockHeld, .commitNotSynced, .commitInDoubt,
     ]
 
     /// The original's name is given for the twenty-five it has and for no
     /// other; it is the case's name with a capital, but for the one the
     /// original spells otherwise; and no two codes have the same.
     @Test func theOriginalsNameIsGivenWhereTheOriginalHasOne() {
-        #expect(Self.thePortsOwn.count == 19)
+        #expect(Self.thePortsOwn.count == 21)
         var names: [String] = []
         for code in XitDBError.Code.allCases {
             guard let name = code.originalName else {

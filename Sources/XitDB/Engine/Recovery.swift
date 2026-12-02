@@ -170,8 +170,12 @@ extension Database {
     ///   if the trailer recovered to has a root slot whose tag is unknown,
     ///   the one a sound root header names included, which is not gone
     ///   past either; ``XitDBError/storageFailure(errno:)`` if the storage
-    ///   fails; and what ``init(opening:hashSize:)`` throws, which the
-    ///   storage this call has just checked or written does not raise.
+    ///   fails; ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` if
+    ///   it fails in the write of the root header, which is what recovers
+    ///   the file, and ``XitDBError/commitNotSynced(_:)`` if it fails in
+    ///   the sync after it, when the file is recovered and to be opened;
+    ///   and what ``init(opening:hashSize:)`` throws, which the storage
+    ///   this call has just checked or written does not raise.
     public static func recover(
         _ storage: any WritableStorage, ignoringRootHeader: Bool = false
     ) throws(XitDBError) -> Database {
@@ -269,12 +273,24 @@ extension Database {
             let committedSize = InlineArray<8, UInt8> { (output: inout OutputSpan<UInt8>) in
                 output.appendBigEndian(commit)
             }
-            try storage.write(committedSize.span, at: header.fileSizePosition)
+            // The root header's write is what recovers the file, as it is
+            // what commits a transaction: a failure of it leaves that in
+            // doubt, and a failure of the sync after it leaves the file
+            // recovered and not known to be on the disk.
+            do throws(XitDBError) {
+                try storage.write(committedSize.span, at: header.fileSizePosition)
+            } catch {
+                throw .commitInDoubt(committedSizeIfItStands: commit, error)
+            }
             // The data was synced by the commit that wrote it, where the
             // root header named that commit once; for a trailer the root
             // header never named, that is the caller's to know. This is
             // the commit's second sync, for the root header.
-            try storage.sync(.afterRootHeader)
+            do throws(XitDBError) {
+                try storage.sync(.afterRootHeader)
+            } catch {
+                throw .commitNotSynced(error)
+            }
         }
         return try Database(opening: storage, hashSize: nil, random: random, hasher: hasher)
     }

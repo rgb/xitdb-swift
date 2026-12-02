@@ -45,6 +45,8 @@ import Testing
         .callerError(Thrown(description: "one")), .invalidCount, .staleCursor, .immutableBytes, .byteWriterOpen,
         .snapshotOverwritten, .memoryMapNeedsLock, .subCollectionSnapshot, .structuralSlot, .poisonedTransaction,
         .noKeyHashing, .invalidUTF8, .untrustedRootHeader(lastVerified: 57), .storageClosed, .overflow, .lockHeld,
+        .commitNotSynced(.storageFailure(errno: 5)),
+        .commitInDoubt(committedSizeIfItStands: 57, .storageFailure(errno: 5)),
     ]
 
     /// Whether the list above has an error of this case: written as a
@@ -58,7 +60,8 @@ import Testing
             .streamTooLong, .endOfStream, .unexpectedWriterPosition, .pathPartMustBeAtEnd, .notImplemented,
             .storageFailure, .callerError, .invalidCount, .staleCursor, .immutableBytes, .byteWriterOpen,
             .snapshotOverwritten, .memoryMapNeedsLock, .subCollectionSnapshot, .structuralSlot, .poisonedTransaction,
-            .noKeyHashing, .invalidUTF8, .untrustedRootHeader, .storageClosed, .overflow, .lockHeld:
+            .noKeyHashing, .invalidUTF8, .untrustedRootHeader, .storageClosed, .overflow, .lockHeld, .commitNotSynced,
+            .commitInDoubt:
             true
         }
     }
@@ -67,7 +70,7 @@ import Testing
     /// it is on.
     @Test func everyCaseIsEqualToItselfAndToNoOther() {
         let errors = Self.everyCase
-        #expect(errors.count == 44)
+        #expect(errors.count == 46)
         #expect(errors.allSatisfy(Self.isListed))
         for (i, left) in errors.enumerated() {
             for (j, right) in errors.enumerated() {

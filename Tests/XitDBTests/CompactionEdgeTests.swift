@@ -660,14 +660,17 @@ import Testing
         let sourceStorage = subject.subject.storage
         let sourceBytes = try readBytes(sourceStorage, at: 0, count: Int(try sourceStorage.length))
 
-        func compacting(faults: (FaultInjectingStorage) -> [FaultInjectingStorage.Fault]) throws -> (
+        func compacting(
+            throwing thrown: XitDBError = FaultInjectingStorage.failure,
+            faults: (FaultInjectingStorage) -> [FaultInjectingStorage.Fault]
+        ) throws -> (
             target: Database, storage: FaultInjectingStorage
         ) {
             let faulty = FaultInjectingStorage(try StorageUnderTest(kind).storage)
             let target = try Database(storage: faulty, hashSize: 20, hashID: nil, fileID: 8, random: FixedRandom([3]))
             faulty.faults = faults(faulty)
             var map = MemoryOffsetMap()
-            #expect(throws: FaultInjectingStorage.failure) {
+            #expect(throws: thrown) {
                 try subject.database.compact(into: target, offsetMap: &map)
             }
             faulty.faults = []
@@ -684,8 +687,11 @@ import Testing
         #expect(try unsynced.target.rootCursor.slot.isEmpty)
         #expect(try unsynced.storage.length == (try unsynced.target.committedSize))
 
-        // the sync after it: the commit is made
-        let committed = try compacting { [.failSync($0.syncCount + 2)] }
+        // the sync after it: the commit is made, in the target, and the
+        // error says so
+        let committed = try compacting(throwing: .commitNotSynced(FaultInjectingStorage.failure)) {
+            [.failSync($0.syncCount + 2)]
+        }
         #expect(try committed.target.rootCursor.count == 1)
         #expect(try committed.storage.length == (try committed.target.committedSize))
         let moment = try #require(try committed.target.rootCursor.readPath([.arrayListGet(-1)]))

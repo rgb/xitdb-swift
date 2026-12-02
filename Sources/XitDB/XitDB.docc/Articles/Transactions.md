@@ -133,9 +133,13 @@ There is no journal and no write-ahead log. A transaction goes like this:
    file's ID and the trailer's position.
 4. It syncs the storage.
 5. It rewrites the committed size in the root header: eight bytes, at offset 24, or at 29 in a version 1 file (see
-   <doc:Storage>). The transaction takes effect here.
-6. It syncs the storage again. If this one fails, the call throws, and the commit stands, but it may not survive a crash
-   or a power loss.
+   <doc:Storage>). The transaction takes effect here. If this write fails, the call throws
+   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``: the commit may stand or not, and the committed size says which
+   once the storage reads again.
+6. It syncs the storage again. If this one fails, the call throws ``XitDBError/commitNotSynced(_:)``, and the commit
+   stands, but it may not survive a crash or a power loss.
+
+A failure at any earlier step is thrown as it came, and nothing is committed: see <doc:Errors>.
 
 So a transaction that writes nothing costs 34 bytes with an empty root, 50 with a linked array list or a sorted collection
 at the root, 178 with a hash map or set, 186 with a counted one, and 194 with an array list.

@@ -14,7 +14,18 @@
 /// ``byteWriterOpen``, ``structuralSlot``, ``emptyLastMoment``,
 /// ``storageNotEmpty``, ``invalidCount``, ``invalidUTF8``,
 /// ``noKeyHashing``, ``subCollectionSnapshot``, ``snapshotOverwritten``,
-/// ``memoryMapNeedsLock``, ``storageClosed`` and ``lockHeld``.
+/// ``memoryMapNeedsLock``, ``storageClosed``, ``lockHeld``,
+/// ``commitNotSynced(_:)`` and
+/// ``commitInDoubt(committedSizeIfItStands:_:)``.
+///
+/// **What a call that commits has done when it throws.** A transaction, a
+/// write through a root cursor, the creation of a database, a sync onto a
+/// replica and a recovery each end by rewriting the root header and syncing
+/// the storage once more. Two cases say that the failure came there:
+/// ``commitNotSynced(_:)``, after which the commit stands, and
+/// ``commitInDoubt(committedSizeIfItStands:_:)``, after which it may. Any
+/// other error such a call throws means that it committed nothing, and a
+/// transaction's database is then as it was.
 ///
 /// Two errors are equal when they are the same case with the same values.
 /// Two ``callerError(_:)`` are equal when the errors they carry are of the
@@ -419,6 +430,83 @@ public enum XitDBError: Error, Sendable {
     /// ``storageFailure(errno:)``. Any other failure of the system's call,
     /// as on a volume that has no locks, still is.
     case lockHeld
+
+    /// A call committed, and the sync that follows the commit failed: the
+    /// commit stands, and is not known to be on the disk.
+    ///
+    /// A commit is made by rewriting the root header, and then the storage
+    /// is synced once more, so that the header itself reaches the disk.
+    /// This is that sync's failure, with the storage's own error inside.
+    /// The database is not as it was: what the transaction wrote is
+    /// committed, this database reads it, and the next transaction builds
+    /// on it. Do not run the transaction again. What is not known is
+    /// whether the commit survives a crash of the system or a power loss,
+    /// as it is never known at ``Durability/unsynced``.
+    ///
+    /// Through a ``BufferedFileStorage`` it says one thing more. The root
+    /// header's eight bytes go into the storage's buffer and reach the
+    /// file in this sync's flush, so the failure can be that of their
+    /// write. The commit then stands for this database, which reads the
+    /// buffer, and for a ``Snapshot`` taken of it; the file does not have
+    /// it yet, and a reader in another process goes on seeing the commit
+    /// before it. A later flush puts the bytes in the file: the next
+    /// commit's, or ``BufferedFileStorage/flush()`` called for it.
+    ///
+    /// Every call that commits can throw it: a transaction, a write through
+    /// a root cursor, a collection's write that is a transaction of its
+    /// own, the creation of a database, a sync onto a replica and a
+    /// recovery that rewrites the root header. After a sync from 0 onto a
+    /// file, which is written into a new file, it says that the new file
+    /// has the name and the directory could not be synced. From a
+    /// compaction it is the target's commit.
+    ///
+    /// It is about the database whose call threw it, and an error is a
+    /// value that travels: a transaction's body that runs a transaction of
+    /// another database and lets its error through hands this case to the
+    /// caller of its own, whose transaction did not commit, since its body
+    /// threw. A body that writes to a second database catches that
+    /// database's errors.
+    ///
+    /// - Parameter error: What the storage's sync threw: from the
+    ///   library's file storages ``storageFailure(errno:)``, or
+    ///   ``storageClosed``.
+    indirect case commitNotSynced(XitDBError)
+
+    /// The storage failed while a commit's root header was being written,
+    /// so it is not known whether the commit stands.
+    ///
+    /// The root header's write is the commit: eight bytes, the committed
+    /// size. The storage threw from that write, and may have written none
+    /// of the eight, all of them, or some. The storage's own error is
+    /// inside, and `committedSizeIfItStands` is the size the database has
+    /// if the commit stands. When the storage reads again, the committed
+    /// size settles it:
+    ///
+    /// - ``Database/committedSize`` gives that size: the commit stands, as
+    ///   after ``commitNotSynced(_:)``.
+    /// - It gives the size from before the call: nothing was committed, and
+    ///   the database is as it was.
+    /// - It throws: the header was torn. ``Database/recover(_:ignoringRootHeader:)``
+    ///   brings the file back to a commit that verifies.
+    ///
+    /// A ``FileStorage`` writes the header straight to its file, and
+    /// throws this if that write fails. A ``BufferedFileStorage`` takes
+    /// the eight bytes into its buffer, which cannot fail, so it never
+    /// throws this: see ``commitNotSynced(_:)`` for what its second sync's
+    /// failure then means. A ``MemoryStorage`` writes them into bytes it
+    /// already holds, and never throws it either.
+    ///
+    /// The calls that can throw it are those of ``commitNotSynced(_:)``,
+    /// and it is as much about the database whose call threw it. A sync
+    /// from 0 onto a file is not among them: it is written into a new
+    /// file, and a failure before that file has the name leaves the old
+    /// database as it was.
+    ///
+    /// - Parameters:
+    ///   - committedSizeIfItStands: The committed size the database has if
+    ///     the commit stands.
+    ///   - error: What the storage's write threw.
+    indirect case commitInDoubt(committedSizeIfItStands: UInt64, XitDBError)
 }
 
 extension XitDBError: Equatable {
@@ -442,6 +530,10 @@ extension XitDBError: Equatable {
             leftErrno == rightErrno
         case (.untrustedRootHeader(let leftPosition), .untrustedRootHeader(let rightPosition)):
             leftPosition == rightPosition
+        case (.commitNotSynced(let leftError), .commitNotSynced(let rightError)):
+            leftError == rightError
+        case (.commitInDoubt(let leftSize, let leftError), .commitInDoubt(let rightSize, let rightError)):
+            leftSize == rightSize && leftError == rightError
         default:
             // Two cases without values are equal when they are the same
             // case; a case with a value is not equal to another case.
@@ -516,6 +608,8 @@ extension XitDBError: Equatable {
         case .storageClosed: 41
         case .overflow: 42
         case .lockHeld: 43
+        case .commitNotSynced: 44
+        case .commitInDoubt: 45
         }
     }
 }

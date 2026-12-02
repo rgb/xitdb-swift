@@ -301,7 +301,14 @@ extension Database {
     ///   ``XitDBError/invalidHashSize`` at 0 for a database of a format
     ///   version this implementation does not read, or of another hash
     ///   size, which change nothing; the storage's errors; and the
-    ///   source's, carried as ``XitDBError/callerError(_:)``.
+    ///   source's, carried as ``XitDBError/callerError(_:)``. A failure at
+    ///   the end of the sync's commit is
+    ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` for the
+    ///   root header's write and ``XitDBError/commitNotSynced(_:)`` for
+    ///   the sync after it, after which the bytes are committed. At 0 onto
+    ///   a file, which is written into a new file, the first does not
+    ///   arise, and the second says that the new file has the name and the
+    ///   directory could not be synced.
     public func applyReplicated<Source: ByteSource>(at start: UInt64, from source: inout Source, count: UInt64)
         throws(XitDBError)
     {
@@ -503,17 +510,39 @@ extension Database {
     /// What a sync does after `count` bytes were written from `start`: the
     /// bytes must end with a trailer, and the root header's committed size
     /// is set to where they end, with the syncs of a commit.
+    ///
+    /// - Throws: In place, `commitInDoubt` for the root header's write and
+    ///   `commitNotSynced` for the sync after it, as a transaction's
+    ///   commit. In a new file, which a copy from 0 onto a file is written
+    ///   into, the storage's error as it came for both, since the old file
+    ///   is the database until the new one has its name, and
+    ///   `commitNotSynced` where the name was given and the directory
+    ///   could not be synced.
     private func commitApplied(at start: UInt64, count: UInt64) throws(XitDBError) {
         guard count > 0 else { return }
         _ = try reader.rootTrailer(endingAt: try start.offset(by: count))
         try storage.sync(.beforeRootHeader)
-        try writeRootHeader()
+        guard storage.isReplacing else {
+            try writeRootHeader()
+            try syncAfterTheRootHeader()
+            return
+        }
+        // A copy from 0 onto a file was written into a new file. Its root
+        // header and its sync commit nothing yet: a failure of either is
+        // thrown as it came, and the caller goes back to the old file.
+        try writeRootHeader(inPlace: false)
         try storage.sync(.afterRootHeader)
-        // A copy from 0 onto a file was written into a new file, which is
-        // whole and on the disk as far as the storage's durability asks:
-        // now it is given the old file's name. Nothing where the copy was
-        // made in place.
-        if start == 0 { try storage.commitReplacement() }
+        // The new file is whole and on the disk as far as the storage's
+        // durability asks: now it is given the old file's name, which is
+        // the commit. If that fails with the replacement still under way,
+        // the name was not given, and the old file is the database. If it
+        // fails with the replacement ended, the new file has the name and
+        // the directory could not be synced: the commit stands.
+        do throws(XitDBError) {
+            try storage.commitReplacement()
+        } catch {
+            throw storage.isReplacing ? error : .commitNotSynced(error)
+        }
     }
 
     /// Ends a copy from 0 that failed on a storage that writes the copy

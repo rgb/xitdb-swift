@@ -34,6 +34,25 @@ import XitDBFoundation
         }
     }
 
+    /// A failure at the end of a commit says its own line, and for the
+    /// storage's error inside it the system's words for the number, as
+    /// that error says them by itself.
+    @Test func aFailureAtTheEndOfACommitSaysTheSystemsWordsForTheErrorInside() {
+        let inside = XitDBError.storageFailure(errno: ENOSPC)
+        let itsLine = "the storage failed with system error \(ENOSPC): \(Self.words(for: ENOSPC))"
+        let unsynced: any Error = XitDBError.commitNotSynced(inside)
+        #expect(unsynced.localizedDescription == "the commit stands, but the sync after it failed: \(itsLine)")
+        let doubted: any Error = XitDBError.commitInDoubt(committedSizeIfItStands: 4096, inside)
+        #expect(
+            doubted.localizedDescription
+                == "the storage failed while the commit's root header was written, so the commit may stand, "
+                + "with a committed size of 4096, or not: \(itsLine)")
+        // An error inside that carries no number says its own line.
+        let closed = XitDBError.commitNotSynced(.storageClosed)
+        #expect((closed as any Error).localizedDescription == closed.description)
+        #expect(!unsynced.localizedDescription.contains("The operation"))
+    }
+
     /// A failure of the storage says the system's words for its number
     /// after its own line.
     @Test func aStorageFailureSaysTheSystemsWords() {

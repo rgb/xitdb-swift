@@ -756,6 +756,11 @@ final class ScriptRunner {
         // No script asks for a lock: the original takes an open file and
         // locks nothing itself.
         case .lockHeld: "LockHeld"
+        // A failure at the end of a commit is the storage's error to the
+        // original, which does not say where it came: each is named as the
+        // error inside it is.
+        case .commitNotSynced(let inside): name(of: inside)
+        case .commitInDoubt(_, let inside): name(of: inside)
         }
     }
 
