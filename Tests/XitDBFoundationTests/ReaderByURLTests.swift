@@ -191,6 +191,34 @@ import XitDBHashing
     }
 
     #if canImport(System)
+        /// Opened by a `FilePath`, in each of its two forms, the database
+        /// hands out the storage it opened, as one opened by a path does
+        /// (brief 40, point 3): asked how it reads, whether the map was had
+        /// and whether the path still leads to its file, and closed, which
+        /// lets go the lock the form took.
+        @Test func aDatabaseOpenedByAFilePathHandsOutItsStorage() throws {
+            let folder = try Folder()
+            let url = folder.url.appendingPathComponent(Self.name)
+            try Self.write(at: url)
+            let path = FilePath(url.path(percentEncoded: false))
+
+            let bySize = try ReadOnlyDatabase(path: path, reading: .memoryMap, hashSize: 32)
+            let storage = try #require(bySize.fileStorage)
+            #expect(storage.requestedReading == .memoryMap)
+            // A scratch folder is on this machine's own volume, which is mapped.
+            #expect(storage.isMemoryMapped)
+            #expect(try storage.isStillAtPath)
+            #expect(bySize.fileStorage === storage)
+
+            let byHasher = try ReadOnlyDatabase(path: path, lock: .shared, hashing: SHA256.self)
+            #expect(byHasher.fileStorage?.requestedReading == .fileCalls)
+            #expect(byHasher.fileStorage?.isMemoryMapped == false)
+            #expect(throws: Self.busy) { _ = try FileStorage(path: path, access: .readWrite, lock: .exclusive) }
+            #expect(byHasher.fileStorage?.close() == true)
+            #expect(throws: Never.self) { _ = try FileStorage(path: path, access: .readWrite, lock: .exclusive) }
+            #expect(throws: XitDBError.storageClosed) { _ = try byHasher.committedSize }
+        }
+
         /// On Apple's platforms a `FilePath` opens the file it names to be
         /// read, in both forms and with the same arguments; and a path
         /// written as a string literal is still a `String`'s, so that
