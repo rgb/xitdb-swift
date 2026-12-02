@@ -30,9 +30,9 @@ Everything starts at the root cursor, and a transaction groups writes. See <doc:
 
 ### A commit that was not synced
 
-A commit whose last sync failed stands, and is not known to be on the disk: ``XitDBError/commitNotSynced(_:)``. The
-next commit that passes makes the sync good; a program with nothing more to commit asks the database for it. See
-<doc:Errors>.
+A commit that stands and is not known to be on the disk is ``XitDBError/commitNotSynced(_:)``: its last sync failed, or
+its root header's write threw and the header was read back written. The next commit that passes makes the sync good; a
+program with nothing more to commit, or one that has just opened a database, asks the database for it. See <doc:Errors>.
 
 - ``sync()``
 - ``hasUnsyncedCommit``

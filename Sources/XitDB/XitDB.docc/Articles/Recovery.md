@@ -88,10 +88,14 @@ What to know before calling it:
 - **It takes a storage that can be written**, since it mends the root header and cuts what follows the commit it goes to.
   A file opened to be read, a ``ReadOnlyFileStorage``, is none, and asking for its recovery does not compile: open the
   file with ``BufferedFileStorage`` or ``FileStorage`` to recover it.
-- **It ends as a commit does** where it writes the committed size: a failure of the storage in that write is
-  ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, and in the sync after it ``XitDBError/commitNotSynced(_:)``, after
-  which the file is recovered, and is to be opened again (<doc:Errors>). The database it then opens reads the file afresh, so a
-  storage that fails there throws its own error after the file was mended.
+- **It ends as a commit does** where it writes the committed size: a failure of the storage in the sync after that write is
+  ``XitDBError/commitNotSynced(_:)``, after which the file is recovered, and is to be opened again; so is a failure of the write
+  itself where the storage has the size all the same. Any other failure of that write is
+  ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``: a recovery has no root header from before to tell "not recovered"
+  by. Made again once the storage reads, it finishes what this one began; where the root header did land it writes and syncs
+  nothing, so call ``Database/sync()`` on the database it returns, as after ``XitDBError/commitNotSynced(_:)`` (<doc:Errors>).
+  The database it then opens reads the file afresh, so a storage that fails there throws its own error after the file was
+  mended.
 - **It refuses a file with no commit to go back to**, with ``XitDBError/invalidDatabase``, or ``XitDBError/endOfStream`` if the
   storage is too short for a header, and leaves the storage as it was.
 
