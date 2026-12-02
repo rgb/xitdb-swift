@@ -194,7 +194,10 @@ import XitDBHashing
         #expect(try Self.number(in: database) == 2)
         #expect(try storage.length == cost.after)
         #expect(database.hasUnsyncedCommit)
-        #expect(try HashMap(try #require(kept)).value(forKey: "n", as: UInt64.self) == 2)
+        // A cursor made in the transaction reads: a refusal, as of a cursor
+        // from a transaction that did not commit, is a failed expectation.
+        let cursor = try #require(kept)
+        #expect((try? HashMap(cursor).value(forKey: "n", as: UInt64.self)) == 2)
         // The next transaction builds on it, and syncs it with itself.
         try database.withTransaction { root in try HashMap(root).put(UInt64(3), forKey: "m") }
         #expect(try Self.number(in: database) == 2)
