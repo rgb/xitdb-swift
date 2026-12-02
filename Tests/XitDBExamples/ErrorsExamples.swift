@@ -293,8 +293,10 @@ import XitDBHashing
             }
             written = true
         } catch XitDBError.commitNotSynced {
-            // The commit stands, and is not to be made again.
+            // The commit stands, and is not to be made again. Its sync is owed:
+            // the next commit makes it, or this, now or later.
             written = true
+            try? database.sync()
         } catch XitDBError.commitInDoubt(let sizeIfItStands, _) {
             // Asked once the storage reads again: a torn root header throws here.
             written = try database.committedSize == sizeIfItStands
@@ -321,11 +323,17 @@ import XitDBHashing
         #expect(try Self.visit(database))
         #expect(try Self.visits(in: database) == 2)
 
-        // The sync after the root header fails: written, and read.
+        // The sync after the root header fails: written, and read. The
+        // sync the catch asks for fails too, and is still owed; once the
+        // storage syncs again, asked of the database, it is made.
         (database, storage) = try Self.visited()
         storage.failure = .syncAfterTheRootHeader
         #expect(try Self.visit(database))
+        #expect(database.hasUnsyncedCommit)
         storage.failure = .passing
+        #expect(try Self.visits(in: database) == 2)
+        try database.sync()
+        #expect(!database.hasUnsyncedCommit)
         #expect(try Self.visits(in: database) == 2)
 
         // The root header's write fails before a byte of it: not written.

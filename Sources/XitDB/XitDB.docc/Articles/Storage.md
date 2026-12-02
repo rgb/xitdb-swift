@@ -39,9 +39,11 @@ that goes straight to the file.
 A commit's root header goes into the window too, and reaches the file in the flush of the commit's last sync. Where that flush
 fails, the call throws ``XitDBError/commitNotSynced(_:)``: the commit stands for the database that made it, which reads the
 window, while the file may not have it yet, and another opener of the file goes on seeing the commit before it until a later
-flush writes the bytes: the one the next transaction makes as it begins to write, or ``BufferedFileStorage/flush()``. If the
-process ends before a flush passes, that commit is lost, with no crash of the system. So after that error a program flushes, or
-commits again, before it calls the write safe from a restart: see <doc:Errors>.
+flush writes the bytes: the one the next transaction makes as it begins to write, ``Database/sync()``, or
+``BufferedFileStorage/flush()``. If the process ends before a flush passes, that commit is lost, with no crash of the system. A
+full copy onto the file does not lose it: the window is kept aside while the copy is written into its new file, and put back if
+the copy is given up. So after that error a program calls ``Database/sync()``, flushes, or commits again, before it calls the
+write safe from a restart: see <doc:Errors>.
 
 ``FileStorage`` makes a system call for every read and write, unless it reads through a memory map. On one machine that
 made 100,000 puts in one transaction about three times as slow as through the buffer, and reading no slower, since the
@@ -309,8 +311,8 @@ the file has to be closed now.
 
 Close after a commit. A buffered storage drops what it holds and has not written, and a transaction that is under way fails at
 its next write and commits nothing: what it wrote lies past the last commit, where the next writer discards it. After
-``XitDBError/commitNotSynced(_:)`` what a buffered storage holds can be that commit's root header: flush it first, as Which to
-use says.
+``XitDBError/commitNotSynced(_:)`` what a buffered storage holds can be that commit's root header: flush it first, or call
+``Database/sync()``, which also syncs it, as Which to use says.
 
 ### Writing a storage
 
@@ -368,9 +370,11 @@ The engine relies on these points:
 - **A write past the end fills the gap with zeros.** A write of no bytes does nothing, whatever the offset.
 - **``WritableStorage/truncate(to:)`` only shortens.** A length larger than the current one throws ``XitDBError/invalidLength``.
 - **``ReadableStorage/length`` counts what has been written**, including anything not yet flushed.
-- **``WritableStorage/sync(_:)`` comes twice in every commit**, a replica's sync included, and three times in a sync at 0,
-  which syncs the incoming headers before their data. ``SyncPoint`` says which it is.
-  The data has to reach the disk before the header does. A failure of any of them reaches the caller of the transaction.
+- **``WritableStorage/sync(_:)`` comes twice in every commit**, a replica's sync included, and three times in a sync at 0, which
+  syncs the incoming headers before their data. ``SyncPoint`` says which it is. The data has to reach the disk before the header
+  does. A failure of any of them reaches the caller of the transaction. It comes once more, at ``SyncPoint/afterRootHeader``,
+  when a program calls ``Database/sync()``: where a sync is owed the root header's eight bytes are written again just before it,
+  and where none is nothing is. So a storage must not take the point for a sign that a commit has just been made.
 
 Report a failure with ``XitDBError/storageFailure(errno:)``. A storage is used from one thread at a time, and it should be a class,
 which the protocol requires, since a database and its cursors share the one instance.

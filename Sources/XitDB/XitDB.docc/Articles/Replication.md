@@ -151,11 +151,14 @@ it with `.incoming` added, and the new file is given the replica's name only whe
 synced. A copy that fails before then, or a process that ends in the middle of one, leaves the replica the database it was: its
 last commit, and its own ``Database/replicaState``, to which the source answers as before. Once the new file has the name, the
 directory is synced, and a failure there is ``XitDBError/commitNotSynced(_:)``: the replica is the new database, and what is not
-known is whether the name survives a crash of the system or a power loss. The new file is removed when the copy fails. One left
-by a process that ended is removed by the next full sync, and when the replica is next opened for writing with
-``FileLock/exclusive``; it is the library's own file, no larger than the database, and safe to delete while no process has the
-replica open for writing. A full sync onto a file therefore needs room for the old file and the new one together, and a
-directory in which the process may create and rename a file: where it may not, the sync fails with
+known is whether the name survives a crash of the system or a power loss. The storage asks for that sync again with its next
+sync after a root header, until one passes: with the next sync onto the replica that brings bytes or the next transaction that
+passes, or when the program calls ``Database/sync()``. A storage closed while it owes that sync leaves the name not known to be
+on the disk. Nothing can be written again in a directory, and a program that must be certain makes the copy again. The new file
+is removed when the copy fails. One left by a process that ended is removed by the next full sync, and when the replica is next
+opened for writing with ``FileLock/exclusive``; it is the library's own file, no larger than the database, and safe to delete
+while no process has the replica open for writing. A full sync onto a file therefore needs room for the old file and the new one
+together, and a directory in which the process may create and rename a file: where it may not, the sync fails with
 ``XitDBError/storageFailure(errno:)`` and the replica is as it was.
 
 The new file is given the old one's permission bits before a byte is written to it, and on Apple's platforms its access control
