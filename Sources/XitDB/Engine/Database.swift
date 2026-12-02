@@ -94,13 +94,14 @@ public final class Database {
     /// was written to all the same, and the sync writes again the size
     /// the database goes by, and changes nothing that the database reads.
     ///
-    /// While it is `true` after a commit that stands, the database reads
-    /// that commit by the size it wrote and does not ask the storage for
-    /// it: a system can give back older bytes after a sync that failed,
-    /// and the database that made a commit does not go back with it.
-    /// Another opener of the same file reads the storage's bytes, and can
-    /// see the commit before until ``sync()`` or a later commit has written
-    /// the root header again.
+    /// While the database holds a commit, which is from
+    /// ``XitDBError/commitNotSynced(_:)`` until a sync passes, it reads that
+    /// commit by the size it wrote and does not ask the storage for it: a
+    /// system can give back older bytes after a sync that failed, and the
+    /// database that made a commit does not go back with it. Another opener
+    /// of the same file reads the storage's bytes, and can see the commit
+    /// before until ``sync()`` or a later commit has written the root header
+    /// again.
     ///
     /// What it does not say:
     ///
@@ -662,20 +663,20 @@ public final class Database {
     /// ``BufferedFileStorage`` flushes. It promises what a commit that
     /// returned promises at the storage's durability, and no more.
     ///
-    /// When it throws, nothing has changed for this database, and the
-    /// error says which of two it was. Where the database holds a commit
-    /// that is not synced, the error is
-    /// ``XitDBError/commitNotSynced(_:)``, with the storage's error
-    /// inside: the commit stands, and is still not known to be on the
-    /// disk. That is what a write that waits on this sync is to be told,
-    /// and a handler that goes by an error's kind tells it unaided; for
-    /// the caller of this method it means that the sync is still owed, to
-    /// be asked for again or made by the next commit. Where the database
-    /// holds none, on a database just opened, after a commit in doubt, or
-    /// after a root header's write that committed nothing, the error is
-    /// the storage's as it came: a ``XitDBError/storageFailure(errno:)``
-    /// there is of the kind ``XitDBError/Kind/storage`` and means what
-    /// that kind says, that asking again later is the right answer.
+    /// When it throws, nothing has changed for this database, and the error
+    /// says which of two it was. Where the database holds a commit that is
+    /// not synced, the error is ``XitDBError/commitNotSynced(_:)``, with the
+    /// storage's error inside: the commit stands, and is still not known to
+    /// be on the disk. That is what a write that waits on this sync is to be
+    /// told, and a handler that goes by an error's kind tells it unaided; for
+    /// the caller of this method it means that the sync is still owed, to be
+    /// asked for again or made by the next commit. Where the database holds
+    /// none, as on a database just opened, or after a commit in doubt or a
+    /// root header's write that committed nothing while no earlier commit was
+    /// owed its sync, the error is the storage's as it came: a
+    /// ``XitDBError/storageFailure(errno:)`` there is of the kind
+    /// ``XitDBError/Kind/storage`` and means what that kind says, that asking
+    /// again later is the right answer.
     ///
     /// After ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it
     /// does not say whether the commit stands: ask ``committedSize`` for
@@ -714,14 +715,13 @@ public final class Database {
     ///
     /// Where the engine holds the size of a commit it made, that size is
     /// written, from memory: the storage is given again what it was given.
-    /// Where it holds none, as on a database just opened or after a
-    /// commit in doubt, the eight bytes are
-    /// written as the storage reads them now, so that nothing is decided
-    /// here that the engine does not know. Nothing the database reads
-    /// changes either way. A write that fails leaves the size held; the
-    /// storage's own bytes may then be the old ones, the new or torn,
-    /// which is a crash's concern and another opener's, as after any
-    /// commit in doubt.
+    /// Where it holds none, as on a database just opened or after a commit in
+    /// doubt with no earlier commit owed its sync, the eight bytes are
+    /// written as the storage reads them now, so that nothing is decided here
+    /// that the engine does not know. Nothing the database reads changes
+    /// either way. A write that fails leaves the size held; the storage's own
+    /// bytes may then be the old ones, the new or torn, which is a crash's
+    /// concern and another opener's, as after any commit in doubt.
     ///
     /// - Throws: The storage's error as it came; `endOfStream` if the
     ///   storage ends before the root header does.
@@ -903,16 +903,17 @@ public final class Database {
     /// (``errorAfterAFailedWrite(ofTheRootHeaderFor:over:_:)``).
     ///
     /// - Parameter before: The committed size the root header has if this
-    ///   write does not land: the size a transaction began from, zero for
-    ///   a creation and for a full copy in place, whose root header is
-    ///   empty until now, and a replica's committed size for a sync at it.
+    ///   write does not land: the size a transaction began from, zero for a
+    ///   creation and for a full copy in place, whose root header is empty
+    ///   until now, and a replica's committed size for a sync at it.
     /// - Throws: The storage's error if its length cannot be asked, before
     ///   anything is written. If the write itself fails: `commitNotSynced`
-    ///   where the storage reads the size written, and the commit stands;
-    ///   the storage's error as it came where it reads the size from
-    ///   before, and nothing was committed; `commitInDoubt`, with the size
-    ///   written and the storage's error, where it cannot be read or reads
-    ///   neither.
+    ///   where the storage reads the size written, and the commit stands; the
+    ///   storage's error as it came where it reads the size from before, and
+    ///   nothing was committed; `commitInDoubt`, with the size written and
+    ///   the storage's error, where it cannot be read or reads neither,
+    ///   unless the engine holds an earlier commit's size and writes it back,
+    ///   when the storage's error is thrown as it came.
     func writeRootHeader(over before: UInt64) throws(XitDBError) {
         let fileSize = try storage.length
         hasUnsyncedCommit = true
@@ -1094,15 +1095,18 @@ public final class Database {
     /// the caller's own whose cut left it longer is written to where it
     /// ends, as it was.
     ///
-    /// The engine never cuts the storage below a size the root header may
-    /// name. Where the size it cuts to is one it holds, for a commit that
-    /// is not known to be synced, it has not read the root header from
-    /// the storage, which may name more: a later commit whose root
-    /// header's write threw and landed all the same. So it writes the
-    /// held size into the root header first, and cuts only if that write
-    /// passes. Whoever else reads the storage then finds a root header
-    /// that names what the storage holds. Where nothing is held the size
-    /// was read from the storage a moment ago, and nothing is written.
+    /// This never cuts the storage below a size the root header may name. (A
+    /// full copy in place, which empties the storage, and a recovery, which
+    /// cuts before it mends the root header, cut by themselves.) Where the
+    /// size it cuts to is one the engine holds, for a commit that is not
+    /// known to be synced, it has not read the root header from the storage,
+    /// which may name more: a later commit's size, where that commit's write
+    /// of the root header threw, could not be read back, and could not be
+    /// written over. So it writes the held size into the root header first,
+    /// and cuts only if that write passes. Whoever else reads the storage
+    /// then finds a root header that names what the storage holds. Where
+    /// nothing is held the size was read from the storage a moment ago, and
+    /// nothing is written.
     ///
     /// - Parameter rootHeaderWritten: Whether the caller has just written
     ///   the held size into the root header itself.

@@ -173,7 +173,9 @@ extension Database {
     ///   fails; ``XitDBError/commitNotSynced(_:)`` if it fails in the sync
     ///   after the root header's write, or in that write where the storage,
     ///   read back, has the root header all the same: the file is
-    ///   recovered and to be opened;
+    ///   recovered and to be opened, and the database opened is asked for
+    ///   the sync, with ``sync()``, since a recovery made again finds the
+    ///   root header sound, and writes and syncs nothing;
     ///   ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` if it
     ///   fails in the write of the root header, which is what recovers the
     ///   file, and the storage cannot be read back or has anything else: a

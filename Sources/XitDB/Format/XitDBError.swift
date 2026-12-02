@@ -498,9 +498,9 @@ public enum XitDBError: Error, Sendable {
     ///   ``storageFailure(errno:)``, or ``storageClosed``.
     indirect case commitNotSynced(XitDBError)
 
-    /// The storage failed while a commit's root header was being written,
-    /// and could not say afterwards what it holds: it is not known whether
-    /// the commit stands.
+    /// The storage failed while a commit's root header was being written, and
+    /// could not say afterwards what it holds, or a write back of an earlier
+    /// commit's size failed too: it is not known whether the commit stands.
     ///
     /// The root header's write is the commit: eight bytes, the committed
     /// size. The storage threw from that write, and may have written none
@@ -525,16 +525,20 @@ public enum XitDBError: Error, Sendable {
     /// - It throws: the header was torn. ``Database/recover(_:ignoringRootHeader:)``
     ///   brings the file back to a commit that verifies.
     ///
-    /// Where the database holds an earlier commit that is not synced, it
-    /// goes by that commit and not by the storage: it writes that commit's
-    /// size back into the root header at once, before it cuts anything,
-    /// and where that write passes, the later commit was not made and the
-    /// storage's error is thrown as it came. This case is thrown there
-    /// only where that write fails too. ``Database/committedSize`` then
-    /// gives the earlier commit's size: for this database the later commit
-    /// was not made, nothing of it is cut until the root header has been
-    /// written again, by the next transaction or ``Database/sync()``, and
-    /// until then another opener of the storage can find the later commit.
+    /// Where the database holds an earlier commit that is not synced and the
+    /// storage does not read back the later commit's size, it goes by the
+    /// earlier commit. If the storage reads back the earlier commit's size,
+    /// the later one was not made, and the storage's error is thrown as it
+    /// came. If it reads neither, or cannot be read, the database writes the
+    /// earlier commit's size back into the root header at once, before it
+    /// cuts anything, and where that write passes, the later commit was not
+    /// made either. This case is thrown there only where that write fails
+    /// too. ``Database/committedSize`` then gives the earlier commit's size:
+    /// for this database the later commit was not made, nothing of it is cut
+    /// until that size is in the root header again (the call tries the write
+    /// once more as it ends, and the next transaction writes it before its
+    /// cut), and until then another opener of the storage can find the later
+    /// commit.
     ///
     /// A ``FileStorage`` writes the header straight to its file. A
     /// ``BufferedFileStorage`` takes the eight bytes into its buffer, where
