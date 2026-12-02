@@ -601,8 +601,8 @@ public final class Database {
 
     /// Asks the storage for the sync that ends a commit, so that every
     /// commit this database has made reaches the disk as far as the
-    /// storage's durability calls for. It commits nothing and writes no
-    /// byte of the database.
+    /// storage's durability calls for. It commits nothing, and what the
+    /// database reads is the same before and after.
     ///
     /// A call that committed and returned has made this sync. It is for
     /// the commit whose call threw ``XitDBError/commitNotSynced(_:)``: that
@@ -610,6 +610,22 @@ public final class Database {
     /// passes makes the sync good; a program with nothing more to commit
     /// calls this. ``hasUnsyncedCommit`` says whether it is owed, and
     /// calling it where nothing is owed asks the storage all the same.
+    ///
+    /// Where the sync is owed, the root header's eight bytes are written
+    /// again first, as the storage reads them: the same bytes at the same
+    /// place. A sync that failed can leave the system holding those bytes
+    /// in memory and taking them for written, on Linux and on macOS, and a
+    /// sync asked again with nothing written then passes with the bytes
+    /// not on the disk. Written again, they are the sync's to write. Ask
+    /// the database for this sync, and not the storage, which writes
+    /// nothing before its own. Where nothing is owed nothing is written.
+    ///
+    /// What this cannot mend: a system that, after the sync that failed,
+    /// gave back the bytes from before, so that the database no longer
+    /// reads the commit it made. The bytes written again are then the old
+    /// ones, and the call returns. A program that must know compares
+    /// ``committedSize`` with the size it read when it caught the commit's
+    /// error.
     ///
     /// What is asked is the storage's ``WritableStorage/sync(_:)`` after a
     /// root header. A ``FileStorage`` makes the sync its durability names,
@@ -621,11 +637,14 @@ public final class Database {
     /// returned promises at the storage's durability, and no more.
     ///
     /// When it throws, nothing has changed: the commits stand, and are
-    /// still not known to be on the disk. The error is the storage's, as
-    /// it came, and not one of a commit's two: a
+    /// still not known to be on the disk; a write of the root header that
+    /// failed was of the bytes that were there. The error is the
+    /// storage's, as it came, and not one of a commit's two: a
     /// ``XitDBError/storageFailure(errno:)`` here is of the kind
     /// ``XitDBError/Kind/storage`` and means what that kind says, that
-    /// asking again later is the right answer.
+    /// asking again later is the right answer. It is the sync's error: a
+    /// write that waits on this sync is still what its commit was,
+    /// committed and not known to be on the disk.
     ///
     /// After ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it
     /// does not say whether the commit stands: ask ``committedSize`` for
@@ -635,12 +654,31 @@ public final class Database {
     ///   before the storage is asked: the sync says that a commit is
     ///   complete, and a transaction's bytes are not one.
     ///   ``XitDBError/storageFailure(errno:)`` if the storage's sync or its
-    ///   flush fails, ``XitDBError/storageClosed`` if a file storage has
+    ///   flush fails, or the read or the write of the root header where a
+    ///   sync is owed; ``XitDBError/storageClosed`` if a file storage has
     ///   been closed, and whatever a storage of the caller's own throws.
     public func sync() throws(XitDBError) {
         guard transactionStart == nil else { throw .nestedTopLevelWrite }
+        if hasUnsyncedCommit { try writeTheRootHeaderAgain() }
         try storage.sync(.afterRootHeader)
         hasUnsyncedCommit = false
+    }
+
+    /// Writes the committed size in the root header again, as the storage
+    /// reads it now: the same eight bytes at the same place, so that a
+    /// sync after it has them to write. After a sync that failed, a system
+    /// may hold them in memory and take them for written. Nothing the
+    /// database reads changes by it, and a write that fails part of the
+    /// way has written bytes that were there.
+    ///
+    /// - Throws: The storage's error as it came; `endOfStream` if the
+    ///   storage ends before the root header does.
+    private func writeTheRootHeaderAgain() throws(XitDBError) {
+        var bytes = InlineArray<8, UInt8>(repeating: 0)
+        var span = bytes.mutableSpan
+        let read = try storage.read(into: &span, at: header.fileSizePosition)
+        guard read == 8 else { throw .endOfStream }
+        try storage.write(bytes.span, at: header.fileSizePosition)
     }
 
     /// Makes everything the transaction in progress has written so far

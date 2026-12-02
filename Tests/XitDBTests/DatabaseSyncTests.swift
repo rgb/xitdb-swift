@@ -108,6 +108,19 @@ final class AskRecordingStorage: WritableStorage {
         return try HashMap(database.rootCursor).value(forKey: "n", as: UInt64.self)
     }
 
+    /// The file's bytes as they are once the database's root header is in
+    /// it: the file as it is, with the eight bytes of the committed size
+    /// the database reads at their place.
+    private static func fileWithTheRootHeader(_ database: Database, at path: String) throws -> [UInt8] {
+        var bytes = [UInt8](try Data(contentsOf: URL(fileURLWithPath: path)))
+        let size = try database.committedSize
+        let position = Int(database.header.fileSizePosition)
+        for index in 0..<8 {
+            bytes[position + index] = UInt8(truncatingIfNeeded: size >> UInt64(8 * (7 - index)))
+        }
+        return bytes
+    }
+
     /// A database with 1 under "n" in a storage of the caller's own, whose
     /// record starts anew.
     private static func databaseInAStorageOfTheCallersOwn() throws -> (Database, AskRecordingStorage) {
@@ -190,12 +203,15 @@ final class AskRecordingStorage: WritableStorage {
 
     // MARK: The sync a commit lacked
 
-    /// After a commit that was not synced, the database's sync makes the
-    /// call that the commit's second sync makes, and through a buffered
-    /// storage writes the root header its buffer still holds first: the
+    /// After a commit that was not synced, the database's sync writes the
+    /// root header's eight bytes to the file again, and then makes the
+    /// call that the commit's second sync makes: through a file storage
+    /// the bytes that were written before, through a buffered storage
+    /// those its buffer still holds or those it reads from the file. The
     /// commit is then in the file for any opener, and synced. While the
     /// storage still fails, the call throws the storage's error as it
-    /// came, the commit stands, and the sync stays owed.
+    /// came, the commit stands, and the sync stays owed. Where nothing is
+    /// owed nothing is written.
     @Test(arguments: Failure.allCases)
     func itMakesTheSyncACommitLacked(failure: Failure) throws {
         let directory = try TemporaryDirectory()
@@ -221,21 +237,23 @@ final class AskRecordingStorage: WritableStorage {
             record.asked = []
             #expect(throws: Self.failure) { try database.sync() }
             #expect(Self.failure.kind == .storage)
-            #expect(record.asked == [.sync(.full, returned: EIO)])
+            #expect(record.asked == [rootHeader, .sync(.full, returned: EIO)])
             #expect(database.hasUnsyncedCommit)
             #expect(try database.committedSize == size)
             #expect(try Self.number(in: database) == 2)
         }
 
-        // The storage passes again.
+        // The storage passes again. What the database reads is what an
+        // opener reads once the header is in the file.
         record.startAnew()
+        let before = try Self.fileWithTheRootHeader(database, at: directory.path())
         try database.sync()
         #expect(!database.hasUnsyncedCommit)
         #expect(record.asked.last == .sync(.full, returned: 0))
-        // The root header that had stayed in the buffer is written first;
-        // otherwise nothing is written at all.
-        #expect(
-            record.asked == (failure == .theFlushOfABufferedStorage ? [rootHeader] : []) + [.sync(.full, returned: 0)])
+        // The root header is written again before the sync, in all three:
+        // eight bytes at its place, and no other write.
+        #expect(record.asked == [rootHeader, .sync(.full, returned: 0)])
+        #expect(try directory.contents() == before)
         #expect(try database.committedSize == size)
         #expect(try Self.number(at: directory.path()) == 2)
 
@@ -392,8 +410,8 @@ final class AskRecordingStorage: WritableStorage {
 
     /// A commit in doubt owes its sync whether or not it turns out to
     /// stand: here the root header's write wrote nothing, so the commit
-    /// does not stand, and the sync that is owed costs a call and changes
-    /// nothing.
+    /// does not stand, and the sync that is owed writes the header that
+    /// is there again and changes nothing.
     @Test func aCommitInDoubtOwesItsSync() throws {
         let (database, storage) = try Self.databaseInAStorageOfTheCallersOwn()
         let size = try database.committedSize
@@ -409,9 +427,16 @@ final class AskRecordingStorage: WritableStorage {
         #expect(try database.committedSize == size)
         #expect(database.hasUnsyncedCommit)
 
+        // The sync that is owed: the root header's eight bytes read and
+        // written back, the same bytes, then the sync.
+        let bytes = storage.memory.bytes
         storage.asked = []
         try database.sync()
-        #expect(storage.asked == [.sync(.afterRootHeader)])
+        #expect(
+            storage.asked == [
+                .read, .write(at: database.header.fileSizePosition, count: 8), .sync(.afterRootHeader),
+            ])
+        #expect(storage.memory.bytes == bytes)
         #expect(!database.hasUnsyncedCommit)
         #expect(try Self.number(in: database) == 1)
     }
