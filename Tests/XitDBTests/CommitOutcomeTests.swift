@@ -891,16 +891,11 @@ import XitDBHashing
         return (database, storage)
     }
 
-    /// The sync call that waits for the drive where the system has one,
-    /// and the plain one elsewhere: what a commit's last sync comes to at
-    /// full durability.
-    private static var lastSyncOfACommit: SyncCall {
-        #if canImport(Darwin)
-            .full
-        #else
-            .plain
-        #endif
-    }
+    /// What a commit's last sync asks of the file at full durability: the
+    /// full sync. The storage asks for that kind on every system; on
+    /// Apple's it is the call that waits for the drive, and elsewhere the
+    /// platform makes the plain one for every kind, which is all there is.
+    private static let lastSyncOfACommit = SyncCall.full
 
     /// After a commit that was not synced, the next commit that passes
     /// makes its two syncs of the file, the second the one that waits for
