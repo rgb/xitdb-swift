@@ -273,6 +273,16 @@ struct CarriedForDescription: Error {
         #expect(ErrorEqualityTests.everyCase.count == XitDBError.Code.allCases.count)
     }
 
+    /// The kinds are a list a program can count: the five, in the order
+    /// declared, each the kind of at least one code and no code of any
+    /// other. A client's test that is to say when there is a sixth counts
+    /// this list, where it had to gather the kinds from the codes.
+    @Test func theKindsAreAListOfFive() {
+        #expect(XitDBError.Kind.allCases == [.program, .file, .storage, .caller, .commit])
+        #expect(Set(XitDBError.Code.allCases.map(\.kind)) == Set(XitDBError.Kind.allCases))
+        #expect(Set(Self.table.map(\.error.kind)) == Set(XitDBError.Kind.allCases))
+    }
+
     /// The code is the same whatever the case carries, so that errors are
     /// counted by case in a dictionary, which the error itself cannot key.
     @Test func aCodeIsTheSameWhateverTheCaseCarries() {

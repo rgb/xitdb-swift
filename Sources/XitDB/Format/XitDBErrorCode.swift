@@ -310,7 +310,12 @@ extension XitDBError {
 
     /// Whose an error is, which says what to do about it: the headings of
     /// <doc:Errors>, in code.
-    public enum Kind: Sendable, Hashable {
+    ///
+    /// `allCases` has the kinds in the order declared. A kind may be added
+    /// in a minor version, as ``commit`` was: give a `switch` over the
+    /// kinds a `default` and keep it, and let a test that is to say when
+    /// there is a new one count `allCases`.
+    public enum Kind: Sendable, Hashable, CaseIterable {
         /// The code asked for something it should not have. A fault to
         /// mend, not a condition to handle: log it and stop the operation.
         /// Nothing was damaged by it: a refusal comes before the write, or
