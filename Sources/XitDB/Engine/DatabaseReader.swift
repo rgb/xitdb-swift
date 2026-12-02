@@ -29,6 +29,22 @@ struct HashedPair {
 final class DatabaseIdentity {
     var header: DatabaseHeader
 
+    /// The committed size the engine holds for a commit it has made and
+    /// that is not known to be synced: the size it wrote into the root
+    /// header, from that write returning until a sync after a root header
+    /// passes. `nil` at every other time, and always for a database that
+    /// only reads.
+    ///
+    /// While a size is held the reader goes by it and does not ask the
+    /// storage for the root header's (``DatabaseReader/rootHeader()``). A
+    /// sync that failed can leave a system holding the header's bytes in
+    /// memory only, or giving back the ones from before; the database that
+    /// made the commit must not go back with it. It is what a buffered
+    /// storage does for a commit whose flush failed, done here for every
+    /// storage. The commit's own bytes are read from the storage as ever:
+    /// they went to the disk with the commit's first sync, which passed.
+    var heldCommittedSize: UInt64?
+
     init(header: DatabaseHeader) {
         self.header = header
     }
@@ -442,7 +458,15 @@ final class DatabaseReader {
     func rootHeader() throws(XitDBError) -> RootHeader {
         if let pinnedRoot { return pinnedRoot }
         let header = identity.header
-        let fileSize = try committedSizeField(of: header)
+        // A commit this database made and that is not known to be synced
+        // is read by the size the engine holds, and the storage is not
+        // asked for the root header's: see `heldCommittedSize`.
+        let fileSize: UInt64
+        if let held = identity.heldCommittedSize {
+            fileSize = held
+        } else {
+            fileSize = try committedSizeField(of: header)
+        }
         if fileSize < header.minimumFileSize { throw .invalidDatabase }
         // The storage is asked for its length HERE, every time, and this is
         // not to be answered from a length known earlier, though on a file
@@ -483,6 +507,7 @@ final class DatabaseReader {
     /// A database whose size is zero has no first commit.
     func recordedSize() throws(XitDBError) -> UInt64 {
         if let pinnedRoot { return pinnedRoot.fileSize }
+        if let held = identity.heldCommittedSize { return held }
         let header = identity.header
         if try storage.length < header.dataStart { return 0 }
         return try committedSizeField(of: header)

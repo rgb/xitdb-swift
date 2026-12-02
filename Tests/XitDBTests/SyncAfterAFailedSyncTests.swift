@@ -33,6 +33,8 @@ final class SystemLikeStorage: WritableStorage {
     /// Whether a sync that fails also throws away what it could not
     /// write, so that memory gives the disk's bytes again.
     var throwsAwayWhatAFailedSyncCouldNotWrite = false
+    /// The offset at which a write fails, having written nothing.
+    var failsWritesAt: UInt64?
     /// How many syncs were asked.
     private(set) var syncs = 0
 
@@ -50,6 +52,7 @@ final class SystemLikeStorage: WritableStorage {
 
     func write(_ bytes: Span<UInt8>, at offset: UInt64) throws(XitDBError) {
         guard bytes.count > 0 else { return }
+        if offset == failsWritesAt { throw Self.failure }
         let start = Int(offset)
         let end = start + bytes.count
         if end > memory.count {
@@ -112,12 +115,21 @@ final class SystemLikeStorage: WritableStorage {
 /// where a sync is owed, and a program asks the database for that sync and
 /// not the storage.
 ///
+/// A system may also throw those bytes away, and give back the ones from
+/// before. So the engine holds the committed size it wrote, from the root
+/// header's write returning until a sync after one passes, and does not
+/// ask the storage for it meanwhile: the database that made a commit goes
+/// on reading it, building on it and cutting to it, whatever the system
+/// has done with the header's page, and its sync writes the size it holds.
+///
 /// What is held, against a storage that plays such a system: that the
 /// storage's own sync asked again passes and leaves the disk without the
 /// commit, which is the hole; that the database's puts it there; that the
-/// next commit that passes does too; and the limit, a system that also
-/// throws the bytes away, where the database no longer reads its commit
-/// and its sync returns all the same.
+/// next commit that passes does too; and, where the system gives the old
+/// bytes back, that the database keeps its commit through reads, a
+/// snapshot, a transaction, a transaction that fails, a commit in doubt
+/// after it and a full copy, while another opener of the storage sees the
+/// commit before until the header is written again.
 @Suite struct SyncAfterAFailedSyncTests {
     /// The error of a transaction that puts a number under "n".
     private static func error(ofPutting number: UInt64, in database: Database) -> XitDBError? {
@@ -233,14 +245,22 @@ final class SystemLikeStorage: WritableStorage {
         #expect(storage.syncs == syncs + 1)
     }
 
-    /// The limit, stated: a system that throws away what the failed sync
-    /// could not write gives the root header from before, and the
-    /// database no longer reads the commit it was told stands. Its sync
-    /// writes the header that is there, which is the old one, and
-    /// returns; the commit is on no disk. A program that must know
-    /// compares the committed size with the one it read when it caught
-    /// the commit's error.
-    @Test func whereTheSystemGivesBackTheBytesFromBeforeTheCommitIsGone() throws {
+    // MARK: Where the system gives back the bytes from before
+
+    /// What is under "n" for another opener of the storage: a database
+    /// opened over what the storage reads now.
+    private static func numberForAnotherOpener(_ storage: SystemLikeStorage) throws -> UInt64? {
+        let database = try ReadOnlyDatabase(opening: MemoryStorage(bytes: storage.memory), hashing: SHA256.self)
+        return try HashMap(database.rootCursor).value(forKey: "n", as: UInt64.self)
+    }
+
+    /// A system that throws away what the failed sync could not write
+    /// gives the root header from before. The database that made the
+    /// commit goes on reading it: by its root, by its committed size and
+    /// by a snapshot. Another opener of the storage reads the commit
+    /// before. The database's sync writes the size it holds, and then the
+    /// disk and every opener have the commit.
+    @Test func theDatabaseKeepsACommitTheSystemGaveBack() throws {
         let storage = SystemLikeStorage()
         let database = try Database(creating: storage, hashing: SHA256.self)
         #expect(Self.error(ofPutting: 1, in: database) == nil)
@@ -251,14 +271,114 @@ final class SystemLikeStorage: WritableStorage {
         #expect(Self.error(ofPutting: 2, in: database) == .commitNotSynced(SystemLikeStorage.failure))
         storage.failsTheSyncAfterARootHeader = false
 
-        // The commit the error said stands is not what the database reads.
-        #expect(try Self.number(in: database) == 1)
-        #expect(try database.committedSize == before)
+        #expect(try Self.number(in: database) == 2)
+        #expect(try database.committedSize > before)
+        let size = try database.committedSize
+        let snapshot = try SnapshotDatabase(database.snapshot())
+        #expect(try HashMap(snapshot.rootCursor).value(forKey: "n", as: UInt64.self) == 2)
+        #expect(snapshot.committedSize == size)
+        // The storage itself has the header from before.
+        #expect(try Self.numberForAnotherOpener(storage) == 1)
+        #expect(try Self.numberOnTheDisk(storage) == 1)
         #expect(database.hasUnsyncedCommit)
 
         try database.sync()
         #expect(!database.hasUnsyncedCommit)
-        #expect(try Self.number(in: database) == 1)
+        #expect(try Self.number(in: database) == 2)
+        #expect(try database.committedSize == size)
+        #expect(try Self.numberForAnotherOpener(storage) == 2)
+        #expect(try Self.numberOnTheDisk(storage) == 2)
+        #expect(storage.disk == storage.memory)
+    }
+
+    /// The next transaction builds on the commit and does not cut it
+    /// away, and when it has returned both are on the disk. A transaction
+    /// that fails in between cuts to the commit, not below it.
+    @Test func theNextTransactionBuildsOnACommitTheSystemGaveBack() throws {
+        let (database, storage) = try Self.databaseWithACommitNotSynced(throwingAway: true)
+        let size = try database.committedSize
+        #expect(try Self.numberForAnotherOpener(storage) == 1)
+
+        struct Stop: Error {}
+        #expect(throws: Stop.self) {
+            try database.withTransaction { root in
+                try HashMap(root).put(UInt64(5), forKey: "n")
+                throw Stop()
+            }
+        }
+        #expect(try Self.number(in: database) == 2)
+        #expect(try database.committedSize == size)
+        #expect(storage.length == size)
+        #expect(database.hasUnsyncedCommit)
+
+        try database.withTransaction { root in try HashMap(root).put(UInt64(7), forKey: "m") }
+        #expect(!database.hasUnsyncedCommit)
+        let onTheDisk = try ReadOnlyDatabase(opening: MemoryStorage(bytes: storage.disk), hashing: SHA256.self)
+        let map = try HashMap(onTheDisk.rootCursor)
+        #expect(try map.value(forKey: "n", as: UInt64.self) == 2)
+        #expect(try map.value(forKey: "m", as: UInt64.self) == 7)
+    }
+
+    /// A sync of the database's whose write of the header fails throws
+    /// the storage's error, and the commit is held as before; the next
+    /// call writes it.
+    @Test func aFailedWriteOfTheHeaderLeavesTheCommitHeld() throws {
+        let (database, storage) = try Self.databaseWithACommitNotSynced(throwingAway: true)
+        let size = try database.committedSize
+
+        storage.failsWritesAt = database.header.fileSizePosition
+        #expect(throws: SystemLikeStorage.failure) { try database.sync() }
+        storage.failsWritesAt = nil
+        #expect(database.hasUnsyncedCommit)
+        #expect(try Self.number(in: database) == 2)
+        #expect(try database.committedSize == size)
         #expect(try Self.numberOnTheDisk(storage) == 1)
+
+        try database.sync()
+        #expect(try Self.numberOnTheDisk(storage) == 2)
+    }
+
+    /// A commit in doubt after one that is held: the engine goes on
+    /// holding the commit it knows. The committed size is that commit's,
+    /// which settles the doubt as "not committed", and the database's
+    /// sync puts the held commit on the disk.
+    @Test func aCommitInDoubtAfterOneThatIsHeld() throws {
+        let (database, storage) = try Self.databaseWithACommitNotSynced(throwingAway: true)
+        let size = try database.committedSize
+
+        storage.failsWritesAt = database.header.fileSizePosition
+        let thrown = Self.error(ofPutting: 3, in: database)
+        storage.failsWritesAt = nil
+        guard case .commitInDoubt(let sizeIfItStands, SystemLikeStorage.failure) = thrown else {
+            Issue.record("not a commit in doubt: \(String(describing: thrown))")
+            return
+        }
+        #expect(sizeIfItStands > size)
+        #expect(try database.committedSize == size)
+        #expect(try Self.number(in: database) == 2)
+        #expect(database.hasUnsyncedCommit)
+
+        try database.sync()
+        #expect(!database.hasUnsyncedCommit)
+        #expect(try Self.number(in: database) == 2)
+        #expect(try Self.numberOnTheDisk(storage) == 2)
+        #expect(Self.error(ofPutting: 4, in: database) == nil)
+        #expect(try Self.numberOnTheDisk(storage) == 4)
+    }
+
+    /// A full copy in place, as a storage of the caller's own takes one,
+    /// ends what was held: the database is the copied one from the copy's
+    /// first byte, and reads it by the storage's own header.
+    @Test func aFullCopyInPlaceEndsWhatWasHeld() throws {
+        let (database, storage) = try Self.databaseWithACommitNotSynced(throwingAway: true)
+        let other = try Database(creating: MemoryStorage(), hashing: SHA256.self)
+        try other.withTransaction { root in try HashMap(root).put(UInt64(9), forKey: "n") }
+        let bytes = try other.readCommitted(from: 0, to: try other.committedSize)
+
+        try database.applyReplicated(at: 0, bytes: bytes)
+        #expect(!database.hasUnsyncedCommit)
+        #expect(try database.committedSize == UInt64(bytes.count))
+        #expect(try Self.number(in: database) == 9)
+        #expect(storage.disk == bytes)
     }
 }

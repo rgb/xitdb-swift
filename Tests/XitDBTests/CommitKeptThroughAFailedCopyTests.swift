@@ -84,7 +84,7 @@ import XitDBHashing
     /// A database at full durability with 1 under "n", and then a commit
     /// of 2 that stands and was not synced, in the way named.
     private static func databaseWithACommitNotSynced(
-        _ failure: Failure, at path: String, _ record: Record, _ switches: Switches
+        _ failure: Failure, at path: String, _ record: Record, _ switches: Switches, givingBack: Bool = false
     ) throws -> Database {
         var calls = record.calls()
         let recorded = calls.sync
@@ -102,6 +102,8 @@ import XitDBHashing
         let database = try Database(creating: storage, hashing: SHA256.self)
         record.rootHeaderPosition = database.header.fileSizePosition
         #expect(error(ofPutting: 1, in: database) == nil)
+        let position = Int(record.rootHeaderPosition)
+        let headerBefore = Array([UInt8](try Data(contentsOf: URL(fileURLWithPath: path)))[position..<(position + 8)])
 
         record.startAnew()
         if failure == .theFlushOfABufferedStorage {
@@ -110,9 +112,18 @@ import XitDBHashing
             record.failsTheSyncsAfterTheRootHeader = true
         }
         #expect(error(ofPutting: 2, in: database) == .commitNotSynced(Self.failure))
+        if givingBack {
+            // The system gives back the bytes from before: the root
+            // header's eight, written into the file behind the storage.
+            let handle = try FileHandle(forUpdating: URL(fileURLWithPath: path))
+            try handle.seek(toOffset: record.rootHeaderPosition)
+            try handle.write(contentsOf: Data(headerBefore))
+            try handle.close()
+        }
         #expect(try number(in: database) == 2)
-        // Where the flush failed the file does not have the commit yet.
-        #expect(try number(at: path) == (failure == .theFlushOfABufferedStorage ? 1 : 2))
+        // Where the flush failed, or the system gave the bytes back, the
+        // file does not have the commit.
+        #expect(try number(at: path) == (failure == .theFlushOfABufferedStorage || givingBack ? 1 : 2))
         record.startAnew()
         return database
     }
@@ -192,6 +203,69 @@ import XitDBHashing
         try database.sync()
         #expect(try directory.contents() == other)
 
+        #expect(Self.error(ofPutting: 10, in: database) == nil)
+        #expect(try Self.number(at: directory.path()) == 10)
+    }
+
+    /// The engine's own part of the same: the size it holds for a commit
+    /// that is not known to be synced is the old file's. Here the system
+    /// has given back the root header from before, so that only the
+    /// engine has the commit. A full copy that fails before its new file
+    /// has the name leaves the database holding it; its sync then writes
+    /// it into the file for any opener.
+    @Test(arguments: [Failure.theSyncOfAFileStorage, .theSyncOfABufferedStorage], CopyFailure.allCases)
+    func aCommitTheSystemGaveBackIsKeptThroughACopyThatFails(failure: Failure, copy: CopyFailure) throws {
+        let directory = try TemporaryDirectory()
+        let (record, switches) = (Record(), Switches())
+        let database = try Self.databaseWithACommitNotSynced(
+            failure, at: directory.path(), record, switches, givingBack: true)
+        let size = try database.committedSize
+
+        let other = try Self.other.get()
+        switch copy {
+        case .bytesWithoutACommit:
+            #expect(throws: XitDBError.invalidDatabase) {
+                try database.applyReplicated(at: 0, bytes: Array(other.dropLast(3)))
+            }
+        case .rename:
+            switches.renamesFail = true
+            #expect(throws: Self.failure) { try database.applyReplicated(at: 0, bytes: other) }
+            switches.renamesFail = false
+        case .sync:
+            switches.syncsFail = true
+            #expect(throws: Self.failure) { try database.applyReplicated(at: 0, bytes: other) }
+            switches.syncsFail = false
+        }
+
+        #expect(try Self.number(in: database) == 2)
+        #expect(try database.committedSize == size)
+        #expect(database.hasUnsyncedCommit)
+        #expect(try Self.number(at: directory.path()) == 1)
+
+        try database.sync()
+        #expect(!database.hasUnsyncedCommit)
+        #expect(try Self.number(at: directory.path()) == 2)
+        #expect(Self.error(ofPutting: 3, in: database) == nil)
+        #expect(try Self.number(at: directory.path()) == 3)
+    }
+
+    /// And a copy that ends drops the size held with the old file: the
+    /// database reads the copied one by the new file's own header, and its
+    /// sync writes nothing of the old file's into it.
+    @Test(arguments: [Failure.theSyncOfAFileStorage, .theSyncOfABufferedStorage])
+    func aCopyThatEndsDropsTheSizeHeldForTheOldFile(failure: Failure) throws {
+        let directory = try TemporaryDirectory()
+        let (record, switches) = (Record(), Switches())
+        let database = try Self.databaseWithACommitNotSynced(
+            failure, at: directory.path(), record, switches, givingBack: true)
+        let other = try Self.other.get()
+
+        try database.applyReplicated(at: 0, bytes: other)
+        #expect(try Self.number(in: database) == 9)
+        #expect(try database.committedSize == UInt64(other.count))
+        #expect(!database.hasUnsyncedCommit)
+        try database.sync()
+        #expect(try directory.contents() == other)
         #expect(Self.error(ofPutting: 10, in: database) == nil)
         #expect(try Self.number(at: directory.path()) == 10)
     }

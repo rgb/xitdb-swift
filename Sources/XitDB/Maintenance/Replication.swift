@@ -313,12 +313,13 @@ extension Database {
         throws(XitDBError)
     {
         // What this database was, to go back to if a copy from 0 fails on
-        // a storage that writes the copy into a new file.
-        let before = header
+        // a storage that writes the copy into a new file: its header, and
+        // the size it holds for a commit that is not known to be synced.
+        let (before, held) = (header, heldCommittedSize)
         do throws(XitDBError) {
             try applyStreamed(at: start, from: &source, count: count)
         } catch {
-            giveUpReplacement(backTo: before)
+            giveUpReplacement(backTo: before, holding: held)
             throw error
         }
     }
@@ -405,11 +406,11 @@ extension Database {
     ///
     /// - Throws: What ``applyReplicated(at:from:count:)`` throws.
     public func applyReplicated(at start: UInt64, bytes: [UInt8]) throws(XitDBError) {
-        let before = header
+        let (before, held) = (header, heldCommittedSize)
         do throws(XitDBError) {
             try applyArray(at: start, bytes: bytes)
         } catch {
-            giveUpReplacement(backTo: before)
+            giveUpReplacement(backTo: before, holding: held)
             throw error
         }
     }
@@ -477,6 +478,10 @@ extension Database {
         } else {
             try storage.truncate(to: 0)
         }
+        // The storage is another file now, or empty: a size held for a
+        // commit of the old database is not this storage's. Where the old
+        // file is gone back to, it is held again (`giveUpReplacement`).
+        heldCommittedSize = nil
         try storage.write(headerBytes, at: 0)
         become(incoming)
         try writeEmptyRootHeader()
@@ -550,7 +555,7 @@ extension Database {
         }
         // The new file was synced before it had the name, and so is the
         // directory now: nothing is owed, whatever the old file was owed.
-        hasUnsyncedCommit = false
+        nothingIsOwedASync()
     }
 
     /// Ends a copy from 0 that failed on a storage that writes the copy
@@ -559,10 +564,11 @@ extension Database {
     /// replacement is under way: where the copy was made in place, where it
     /// failed before the new file was begun, and where it failed after the
     /// new file had been given the name, which is then the database.
-    private func giveUpReplacement(backTo before: DatabaseHeader) {
+    private func giveUpReplacement(backTo before: DatabaseHeader, holding held: UInt64?) {
         guard storage.isReplacing else { return }
         storage.abandonReplacement()
         become(before)
+        heldCommittedSize = held
     }
 
     /// The size of the chunks the streams move: large enough that a file is
