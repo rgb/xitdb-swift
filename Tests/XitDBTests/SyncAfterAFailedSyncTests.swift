@@ -286,17 +286,73 @@ final class SystemLikeStorage: WritableStorage {
         #expect(try map.value(forKey: "m", as: UInt64.self) == 7)
     }
 
-    /// Where nothing is owed the database's sync writes nothing: the disk
-    /// and memory are the same before and after, and one sync is asked.
-    @Test func whereNothingIsOwedNothingIsWritten() throws {
+    /// Where nothing is owed the database's sync writes the root header as
+    /// the storage reads it: the disk and memory are the same before and
+    /// after, and one sync is asked.
+    @Test func whereNothingIsOwedTheSameBytesAreWritten() throws {
         let storage = SystemLikeStorage()
         let database = try Database(creating: storage, hashing: SHA256.self)
         #expect(Self.error(ofPutting: 1, in: database) == nil)
         let (memory, disk, syncs) = (storage.memory, storage.disk, storage.syncs)
+        storage.watchedOffset = database.header.fileSizePosition
         try database.sync()
+        #expect(storage.asked == [.headerWrite(try database.committedSize, kept: nil)])
         #expect(storage.memory == memory)
         #expect(storage.disk == disk)
         #expect(storage.syncs == syncs + 1)
+    }
+
+    /// After a restart nothing says that the last commit of the process
+    /// before was not synced: the database opened then reads the commit
+    /// from the system's memory, and owes nothing that it knows of. Its
+    /// sync writes the root header again all the same, so that when it
+    /// returns the commit it reads is on the disk. (Up to 0.8.1 that sync
+    /// wrote nothing first, and passed with the commit not on the disk.)
+    @Test func afterARestartTheDatabasesSyncPutsTheCommitItReadsOnTheDisk() throws {
+        let storage = SystemLikeStorage()
+        do {
+            let database = try Database(creating: storage, hashing: SHA256.self)
+            #expect(Self.error(ofPutting: 1, in: database) == nil)
+            storage.failsTheSyncAfterARootHeader = true
+            #expect(Self.error(ofPutting: 2, in: database) == .commitNotSynced(SystemLikeStorage.failure))
+            storage.failsTheSyncAfterARootHeader = false
+            // The process ends with the sync owed.
+        }
+        #expect(try Self.numberOnTheDisk(storage) == 1)
+
+        let reopened = try Database(opening: storage, hashing: SHA256.self)
+        #expect(!reopened.hasUnsyncedCommit)
+        #expect(try Self.number(in: reopened) == 2)
+        // The storage's own sync has nothing to write, and passes.
+        try storage.sync(.afterRootHeader)
+        #expect(try Self.numberOnTheDisk(storage) == 1)
+
+        try reopened.sync()
+        #expect(try Self.numberOnTheDisk(storage) == 2)
+        #expect(storage.disk == storage.memory)
+    }
+
+    /// The same after a creation whose last sync failed, which hands out
+    /// no database to hold what is owed: the storage is opened, and the
+    /// database's sync puts the new database on the disk.
+    @Test func afterACreationThatWasNotSyncedTheOpenedDatabasesSyncPutsItOnTheDisk() throws {
+        let storage = SystemLikeStorage()
+        storage.failsTheSyncAfterARootHeader = true
+        #expect(throws: XitDBError.commitNotSynced(SystemLikeStorage.failure)) {
+            _ = try Database(creating: storage, hashing: SHA256.self)
+        }
+        storage.failsTheSyncAfterARootHeader = false
+        // On the disk the creation did not finish: its root header is empty.
+        #expect(throws: XitDBError.self) {
+            _ = try ReadOnlyDatabase(opening: MemoryStorage(bytes: storage.disk), hashing: SHA256.self).committedSize
+        }
+
+        let opened = try Database(opening: storage, hashing: SHA256.self)
+        #expect(!opened.hasUnsyncedCommit)
+        try opened.sync()
+        #expect(storage.disk == storage.memory)
+        let onTheDisk = try ReadOnlyDatabase(opening: MemoryStorage(bytes: storage.disk), hashing: SHA256.self)
+        #expect(try onTheDisk.committedSize == (try opened.committedSize))
     }
 
     // MARK: Where the system gives back the bytes from before

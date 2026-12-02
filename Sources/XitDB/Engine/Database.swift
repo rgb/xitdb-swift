@@ -108,7 +108,8 @@ public final class Database {
     ///   file whose last writer left a commit that was not synced says
     ///   `false`; so does the one opened after a creation or a recovery
     ///   threw ``XitDBError/commitNotSynced(_:)``, since those hand out no
-    ///   database.
+    ///   database. ``sync()`` writes the root header again and syncs all
+    ///   the same, which is the call for such a database.
     /// - Anything of a sync the program asked of the storage itself, of
     ///   which the database is not told: it goes on saying `true` until
     ///   its own ``sync()`` or a commit passes.
@@ -613,42 +614,52 @@ public final class Database {
         }
     }
 
-    /// Asks the storage for the sync that ends a commit, so that every
-    /// commit this database has made reaches the disk as far as the
-    /// storage's durability calls for. It commits nothing, and what the
-    /// database reads is the same before and after.
+    /// Writes the root header again and asks the storage for the sync that
+    /// ends a commit: when it returns, the commit this database reads is
+    /// on the disk as far as the storage's durability calls for. It
+    /// commits nothing, and what the database reads is the same before and
+    /// after.
     ///
     /// A call that committed and returned has made this sync. It is for
-    /// the commit whose call threw ``XitDBError/commitNotSynced(_:)``: that
-    /// commit stands, and the sync after it failed. The next commit that
-    /// passes makes the sync good; a program with nothing more to commit
-    /// calls this. ``hasUnsyncedCommit`` says whether it is owed, and
-    /// calling it where nothing is owed asks the storage all the same.
+    /// the commit that is not known to be synced: the one whose call threw
+    /// ``XitDBError/commitNotSynced(_:)``. The next commit that passes
+    /// makes the sync good; a program with nothing more to commit calls
+    /// this. ``hasUnsyncedCommit`` says whether this database knows of a
+    /// sync that is owed. It cannot know of one that the process before it
+    /// left owing, or of the one after a creation or a recovery that threw
+    /// ``XitDBError/commitNotSynced(_:)`` and handed out no database: so
+    /// this call does the same whether it knows of one or not, and a
+    /// program may make it on a database it has just opened.
     ///
-    /// Where the sync is owed, the root header's eight bytes are written
-    /// again first. A sync that failed can leave the system holding those
-    /// bytes in memory and taking them for written, or giving back the
-    /// ones from before, on Linux and on macOS; a sync asked again with
-    /// nothing written then passes with the commit not on the disk.
-    /// Written again, the bytes are the sync's to write. They are the
-    /// committed size this database holds for the last commit it knows,
-    /// from that commit until a sync passes, which after a commit in doubt
-    /// that follows one not synced is the earlier commit's. Where it holds
-    /// none, after a commit in doubt with nothing held before it, or after
-    /// a full copy onto a file whose directory could not be synced, they
-    /// are the bytes the storage reads. Ask the database for this sync,
-    /// and not the storage, which writes nothing before its own. Where
-    /// nothing is owed nothing is written.
+    /// The root header's eight bytes are written first, every time. A
+    /// sync that failed can leave the system holding those bytes in memory
+    /// and taking them for written, or giving back the ones from before,
+    /// on Linux and on macOS; a sync asked again with nothing written then
+    /// passes with the commit not on the disk. Written again, the bytes
+    /// are the sync's to write. They are the committed size this database
+    /// holds for the last commit it knows, from that commit until a sync
+    /// passes, which after a commit in doubt that follows one not synced
+    /// is the earlier commit's. Where it holds none, as on a database just
+    /// opened, they are the bytes the storage reads, read and written
+    /// back. Ask the database for this sync, and not the storage, which
+    /// writes nothing before its own.
+    ///
+    /// It is a call of the database that writes, as a transaction is. A
+    /// second ``Database`` on a storage that another one writes to must
+    /// not make it: between its read of the root header and its write of
+    /// the same bytes, the writer may have committed, and that commit's
+    /// root header would be put back. A reader is a ``ReadOnlyDatabase``,
+    /// which has no sync.
     ///
     /// What is asked is the storage's ``WritableStorage/sync(_:)`` after a
     /// root header. A ``FileStorage`` makes the sync its durability names,
     /// and then the sync of its directory, where a full copy onto the file
     /// has left that owed. A ``BufferedFileStorage`` flushes first, which
     /// writes a root header its buffer still holds. A ``MemoryStorage``
-    /// does nothing. At ``Durability/unsynced`` no sync call is made: what
-    /// is owed is written, and a ``BufferedFileStorage`` flushes. It
-    /// promises what a commit that returned promises at the storage's
-    /// durability, and no more.
+    /// does nothing but take the eight bytes. At ``Durability/unsynced``
+    /// no sync call is made: the root header is written, and a
+    /// ``BufferedFileStorage`` flushes. It promises what a commit that
+    /// returned promises at the storage's durability, and no more.
     ///
     /// When it throws, nothing has changed for this database: its commits
     /// stand, and are still not known to be on the disk. The error is the
@@ -667,14 +678,14 @@ public final class Database {
     ///   before the storage is asked: the sync says that a commit is
     ///   complete, and a transaction's bytes are not one.
     ///   ``XitDBError/storageFailure(errno:)`` if the storage's sync or its
-    ///   flush fails, or the read or the write of the root header where a
-    ///   sync is owed; ``XitDBError/endOfStream`` if, where a sync is owed
-    ///   and no size is held, the storage ends before the root header
-    ///   does; ``XitDBError/storageClosed`` if a file storage has been
-    ///   closed, and whatever a storage of the caller's own throws.
+    ///   flush fails, or the read or the write of the root header;
+    ///   ``XitDBError/endOfStream`` if, where no size is held, the storage
+    ///   ends before the root header does; ``XitDBError/storageClosed`` if
+    ///   a file storage has been closed, and whatever a storage of the
+    ///   caller's own throws.
     public func sync() throws(XitDBError) {
         guard transactionStart == nil else { throw .nestedTopLevelWrite }
-        if hasUnsyncedCommit { try writeTheRootHeaderAgain() }
+        try writeTheRootHeaderAgain()
         try storage.sync(.afterRootHeader)
         nothingIsOwedASync()
     }

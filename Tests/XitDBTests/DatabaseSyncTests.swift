@@ -149,41 +149,47 @@ final class AskRecordingStorage: WritableStorage {
 
     // MARK: What the call asks of its storage
 
-    /// Of a storage of the caller's own, one sync after a root header and
-    /// nothing else: no read, no length, no write, no flush of its own.
-    /// It commits nothing.
-    @Test func itAsksAStorageOfTheCallersOwnForOneSyncAfterARootHeader() throws {
+    /// Of a storage of the caller's own, where nothing is owed: the root
+    /// header's eight bytes read and written back, the same bytes, and one
+    /// sync after a root header; no length, no flush of its own, and
+    /// nothing else. Every time it is called. It commits nothing.
+    @Test func itAsksAStorageOfTheCallersOwnToTakeTheRootHeaderAgainAndSync() throws {
         let (database, storage) = try Self.databaseInAStorageOfTheCallersOwn()
         let size = try database.committedSize
-        let bytes = try storage.memory.length
+        let bytes = storage.memory.bytes
+        let once: [AskRecordingStorage.Asked] = [
+            .read, .write(at: database.header.fileSizePosition, count: 8), .sync(.afterRootHeader),
+        ]
         storage.asked = []
 
         try database.sync()
-        #expect(storage.asked == [.sync(.afterRootHeader)])
+        #expect(storage.asked == once)
         try database.sync()
-        #expect(storage.asked == [.sync(.afterRootHeader), .sync(.afterRootHeader)])
+        #expect(storage.asked == once + once)
 
         #expect(try database.committedSize == size)
-        #expect(try storage.memory.length == bytes)
+        #expect(storage.memory.bytes == bytes)
         #expect(try Self.number(in: database) == 1)
     }
 
-    /// Of a file storage, the call its durability names after a root
-    /// header: the full sync, a barrier, or none at all; through a
-    /// buffered storage the same, with nothing to flush. No byte of the
-    /// file is written.
+    /// Of a file storage: the root header's eight bytes written to the
+    /// file, and then the call its durability names after a root header,
+    /// the full sync, a barrier, or none at all; through a buffered
+    /// storage the same, the eight bytes by its flush. The file's bytes
+    /// are the same before and after.
     @Test(arguments: [false, true], Durability.allCases)
-    func itAsksAFileForTheSyncItsDurabilityNames(buffered: Bool, durability: Durability) throws {
+    func itAsksAFileForTheRootHeaderAndTheSyncItsDurabilityNames(buffered: Bool, durability: Durability) throws {
         let directory = try TemporaryDirectory()
         let record = Record()
         let (database, _, _) = try Self.database(buffered: buffered, durability, at: directory.path(), record)
         let before = try directory.contents()
+        let rootHeader = FileAsked.write(at: record.rootHeaderPosition, count: 8)
 
         try database.sync()
         switch durability {
-        case .full: #expect(record.asked == [.sync(.full, returned: 0)])
-        case .ordered: #expect(record.asked == [.sync(.barrier, returned: 0)])
-        case .unsynced: #expect(record.asked.isEmpty)
+        case .full: #expect(record.asked == [rootHeader, .sync(.full, returned: 0)])
+        case .ordered: #expect(record.asked == [rootHeader, .sync(.barrier, returned: 0)])
+        case .unsynced: #expect(record.asked == [rootHeader])
         }
         #expect(try directory.contents() == before)
         #expect(!database.hasUnsyncedCommit)
@@ -257,10 +263,12 @@ final class AskRecordingStorage: WritableStorage {
         #expect(try database.committedSize == size)
         #expect(try Self.number(at: directory.path()) == 2)
 
-        // Where nothing is owed, the storage is asked all the same.
+        // Where nothing is owed, the storage is asked the same: the root
+        // header's bytes, as it reads them, and the sync.
         record.startAnew()
         try database.sync()
-        #expect(record.asked == [.sync(.full, returned: 0)])
+        #expect(record.asked == [rootHeader, .sync(.full, returned: 0)])
+        #expect(try directory.contents() == before)
         #expect(!database.hasUnsyncedCommit)
     }
 
@@ -323,7 +331,10 @@ final class AskRecordingStorage: WritableStorage {
         }
         storage.asked = []
         try database.sync()
-        #expect(storage.asked == [.sync(.afterRootHeader)])
+        #expect(
+            storage.asked == [
+                .read, .write(at: database.header.fileSizePosition, count: 8), .sync(.afterRootHeader),
+            ])
         #expect(try Self.number(in: database) == 3)
     }
 
