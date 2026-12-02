@@ -76,7 +76,7 @@ import XitDBHashing
                 atPath: fixtures.appendingPathComponent(folder).path)
             paths += names.filter { $0.hasSuffix(".db") }.sorted().map { "\(folder)/\($0)" }
         }
-        #expect(paths.count == 369)
+        #expect(paths.count == 368)
 
         // The files the original's tool prints no listing for, with what it
         // says instead: a single byte; the four in which the root header
@@ -167,7 +167,6 @@ import XitDBHashing
                 "valid/sorted-counts-above-leaves.db",
                 "valid/sorted-deeper-than-64.db",
                 "valid/sorted-header-above-tree.db",
-                "valid/write-if-empty-emptied-slot.db",
             ])
     }
 }

@@ -13,7 +13,7 @@ does not open ("the file can't be opened: InvalidEnumTag"), and nor does the por
 did not finish left (`valid/recover-cut-during-creation--port.v1_cut.db`,
 `valid/recover-without-first-commit--port.before_the_data.db` and its `v1_` twin), which the original's `Database.init`
 begins by emptying, and since `88c63db` a file opened read-only refuses to be cut ("the file can't be opened:
-NonResizable"), in the port as well. Thirty-four listings say that something could not be read, by the original's name for the error, and are here
+NonResizable"), in the port as well. Thirty-three listings say that something could not be read, by the original's name for the error, and are here
 like the others: ten of them are of five clones that the freeze hazard left, each as an input and as the expected file
 that is the input byte for byte, where a position that the size has and the tree does not is `InvalidBTreeNode`, and
 eighteen are of the files that the writes through three of those clones leave, which hold the clone still.
@@ -57,3 +57,12 @@ entry whose slots have a tag no version knows, and the two trees deeper than 64 
 do. 361 lines in all.
 
 The fixtures' expected files change when the fixtures follow another commit of the original, and this file with them.
+
+The fixtures of the conformance commit c8d76f4 are still the original's at `88c63db`. One script left them,
+`write-if-empty-emptied-slot`, which is a pair under `port-differs` since the original's author declined that change,
+and `path-api-edges--port` lost the corner that is the other pair. The whole file was made again on 2026-12-02, by the
+loop above, with the `dump` in the conformance repository, which says of itself `xitdb
+88c63db52169fec4e377cd1904cd6fee97480766, conformance c8d76f4ec97ff2a63fdf5e064f3e8232a9f9320d`: the commit the
+fixtures are copied from. Of the 361 lines that were here, 359 came out the same; the line of
+`valid/path-api-edges--port.db` changed with its file; and the line of `valid/write-if-empty-emptied-slot.db` is gone
+with it, which was one of the thirty-four that said something could not be read, so thirty-three do. 360 lines in all.

@@ -151,7 +151,7 @@ f6c0634284fb40f2bad5b9ea5913de83d34b5fde2e12ab7eb85ab1fca4a77f3d  valid/linked-h
 5b87a914cb9478a2f39ff11901a1cbc9d073b420937d19dbe5bebc6ed537290d  valid/overwriting-committed-bytes--port.db
 f2f802b5ff07e39fc1636a58c432466f1eeedf8fb05d12fe6ca17662185ab842  valid/overwriting-committed-bytes-linked--port.db
 6282f85cb88b5237fa97466287f192f97e01ad0c29b9ea5b82438a7412b740ff  valid/overwriting-committed-bytes-sorted--port.db
-2fe8fa6e47d4a82d24473657004d3d49ac2f5cfaa0a6693f0a0619f6775b7fa4  valid/path-api-edges--port.db
+aa6cc47b88ff1e3a4469658d47b23c0f6bcbe929b9b5e342e8bd88703ea4659b  valid/path-api-edges--port.db
 94b86d1fdd2563c7fdd8e82b0172f6bf221ff29a67e4e5721062ca30ccadb4c8  valid/path-api-edges-sorted--port.db
 d18e4f70017f85da81aaf3c5c5428734a643607deb3d0524dc99cbd228b08216  valid/put-key-then-value.db
 f8d14346d7dde08f3009124f2a5f70cc7d688ee06ff8c3ec99400151c19431c7  valid/rank-other-kinds.db
@@ -355,7 +355,6 @@ b75083fac7d9eb3e93d74556c193a38b037ebd0f8fcef6ffd44bb20be6ab2d4f  valid/version-
 cdb18008387ee3c3061dca19724868e4c8c05a198bbe7b43840f509662c2fbc1  valid/version-1-write.v1_target.db
 adeb10243fba05204c3543f3389c7e6b167bc34247d57362177963779f566170  valid/worked-example.db
 a85b5e659ae3323c1b13e467424af304ae239c0ff0031d619c968cf48b8e25ff  valid/write-if-empty-append.db
-527846acd9eae7c8a117e4446e297480ade4644e178e190ce613e3114d420a72  valid/write-if-empty-emptied-slot.db
 ff6de2841bcd657505bd850ca73ed2d1dbbb20049b3aa27f1c8b0719951385e5  valid/write-if-empty-unreachable.db
 ecaa148fdd5f16cc2ebbb556c4585d54d8fed4b91a431efa59c173ecdeb93c94  valid/write-kv-pair-slot--port.db
 87da58026bd92d27da9b44746aa981dd6375ab43fa483ad9e20bd96da855fd9c  valid/write-sorted-kv-pair-slot--port.db

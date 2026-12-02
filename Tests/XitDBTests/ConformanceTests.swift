@@ -82,7 +82,7 @@ import Testing
         }
         #expect(held.subtracting(named).sorted() == [], "files in the folder that nothing names")
         #expect(named.subtracting(held).sorted() == [], "files that are named and are not in the folder")
-        #expect(held.count == 823)
+        #expect(held.count == 820)
     }
 
     /// The manifest was read and every script in it runs, on every storage
@@ -91,8 +91,8 @@ import Testing
     /// kind.
     @Test func everyScriptRuns() {
         let all = ConformanceFixture.all
-        #expect(all.count == 270)
-        #expect(all.filter { $0.mustPass }.count == 172)
+        #expect(all.count == 269)
+        #expect(all.filter { $0.mustPass }.count == 171)
         #expect(all.filter { !$0.mustPass }.count == 98)
 
         // the failing scripts whose description pins the engine error that
@@ -162,7 +162,10 @@ import Testing
 /// does, which must pass. (Three more were here until the original followed
 /// to `88c63db` and did as the port does: a slot set to nothing read into a
 /// buffer, and a short value streamed from a slot that was overwritten or
-/// has no position. Their scripts are ordinary fixtures now.)
+/// has no position. Their scripts are ordinary fixtures now.) The two of
+/// `writeIfEmpty` went the other way with the suite's `c8d76f4`: the
+/// original's author declined that change, so what were a fixture from the
+/// fixes branch and a corner of `path-api-edges--port` are pairs for good.
 @Suite struct PortDifferencesTests {
     static let corrections = [
         ("stream-none", "finding 21: a slot set to nothing streams as nothing"),
@@ -178,6 +181,14 @@ import Testing
         (
             "iterator-from-key-past-size",
             "the freeze hazard: an iterator from a key whose place is past the size gives nothing"
+        ),
+        (
+            "write-if-empty-unseen-value",
+            "finding 17, declined upstream: writeIfEmpty leaves a value written since through another cursor"
+        ),
+        (
+            "write-if-empty-emptied-slot",
+            "finding 17, declined upstream: writeIfEmpty writes where the slot has been emptied since"
         ),
     ]
 

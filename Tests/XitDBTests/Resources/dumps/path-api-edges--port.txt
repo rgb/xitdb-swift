@@ -1,8 +1,8 @@
-xitdb file: 1911 bytes; version 2, hash size 20, hash id 0x00000000, file id 0000000000000000; 3 moments
+xitdb file: 1873 bytes; version 2, hash size 20, hash id 0x00000000, file id 0000000000000000; 3 moments
 verify: 5 commits verify, the last ending at the file's end
   commit 0: ends at 57, id 0000000000000000, root none
-  commit 1: ends at 251, id 8f996e6b8086db7a, root arrayList
-  commit 2: ends at 627, id 8e3e4bd5ee48504d, root arrayList
-  commit 3: ends at 1717, id 8a571c3037f5ac07, root arrayList
-  commit 4: ends at 1911, id 808b882f9deb60ed, root arrayList
+  commit 1: ends at 251, id 965cbad92eaae1ac, root arrayList
+  commit 2: ends at 627, id e21a4a5dc6f5f88f, root arrayList
+  commit 3: ends at 1679, id d609dff0bcd6b0cd, root arrayList
+  commit 4: ends at 1873, id 2092ee1bd2729d4b, root arrayList
 moment 2: uint 3
