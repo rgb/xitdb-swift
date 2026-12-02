@@ -181,6 +181,51 @@ final class AskCountingStorage: WritableStorage {
         #expect(try database.committedSize > committed)
     }
 
+    /// What a transaction that passes asks of its storage (brief 40, point
+    /// 5, the passing path). Its begin reads the root header once, two
+    /// reads and an ask of the length, and asks the length once more to
+    /// see whether anything is to be cut; it read the root header three
+    /// times, as the original does, for the root cursor, for the root and
+    /// for the cut, and asked the length twice more. The counts are those
+    /// of a storage of the caller's own, which is asked through the
+    /// protocol; on a file read by file calls each read and each ask of
+    /// the length is a system call.
+    @Test func whatATransactionThatPassesAsksOfItsStorage() throws {
+        let (database, storage) = try Self.database()
+
+        // A transaction whose body does nothing: the begin, and the commit
+        // of the root as it was. Eight reads and eight asks of the length
+        // at 0.7.0.
+        try database.withTransaction { _ in }
+        #expect(storage.reads == 4)
+        #expect(storage.lengths == 5)
+        #expect(storage.cuts == 0)
+        #expect(storage.writes == 5)
+        #expect(storage.syncs == 2)
+
+        // One small transaction: a number put under a key that is there.
+        // Twelve reads and nine asks of the length at 0.7.0.
+        storage.countAnew()
+        try database.withTransaction { root in try HashMap(root).put(UInt64(2), forKey: "n") }
+        #expect(storage.reads == 8)
+        #expect(storage.lengths == 6)
+        #expect(storage.cuts == 0)
+        #expect(storage.writes == 9)
+        #expect(storage.syncs == 2)
+        #expect(try Self.number(in: database) == 2)
+
+        // A collection made on a root that holds it already, which is no
+        // transaction: the caller's root cursor reads the root header, and
+        // the making reads it once, where it read it twice.
+        storage.countAnew()
+        _ = try HashMap<ReadWrite>(database.rootCursor)
+        #expect(storage.reads == 4)
+        #expect(storage.lengths == 3)
+        #expect(storage.cuts == 0)
+        #expect(storage.writes == 0)
+        #expect(storage.syncs == 0)
+    }
+
     /// A transaction that began and then failed is cut back as it always
     /// was: the storage is as long as what is committed, and the next
     /// transaction has nothing to cut.

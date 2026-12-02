@@ -750,11 +750,25 @@ public final class Database {
     /// Discards whatever lies beyond the committed size: what a transaction
     /// that failed, or a process that died, left behind.
     func truncate() throws(XitDBError) {
-        let committedSize = try reader.committedSize
-        if try storage.length > committedSize {
-            try storage.truncate(to: committedSize)
-            reader.lengthChanged()
-        }
+        _ = try truncate(toCommitted: try reader.committedSize)
+    }
+
+    /// Discards whatever lies beyond a committed size that the caller has
+    /// just read from the root header, and gives the storage's length
+    /// afterwards: where a transaction that begins now starts.
+    ///
+    /// The storage is asked for its length once where nothing is to be
+    /// cut, which is every time but after a failure or a crash: that
+    /// length is then the answer. After a cut it is asked again, as Zig
+    /// asks, and not taken to be the committed size, so that a storage of
+    /// the caller's own whose cut left it longer is written to where it
+    /// ends, as it was.
+    func truncate(toCommitted committedSize: UInt64) throws(XitDBError) -> UInt64 {
+        let length = try storage.length
+        guard length > committedSize else { return length }
+        try storage.truncate(to: committedSize)
+        reader.lengthChanged()
+        return try storage.length
     }
 
     // MARK: Copy-on-write

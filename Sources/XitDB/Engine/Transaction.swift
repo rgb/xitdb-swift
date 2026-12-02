@@ -61,20 +61,26 @@ extension Database {
         let root: Slot
         let scratchPosition: UInt64
         do throws(XitDBError) {
-            root = try reader.rootSlot()
+            // The root header is read once, for the root and for the
+            // committed size that the storage is cut back to. Zig reads it
+            // for each, `readRootSlot` and then `committedSize` in its
+            // `truncate`; between the two nothing has changed, so the one
+            // reading gives both what the two gave.
+            let header = try reader.rootHeader()
+            root = header.root
 
             // Initialising a root that is already initialised is free, so
             // that a collection can be wrapped around a root cursor without
             // a transaction. Like starting one, it discards what an
             // unfinished transaction left.
             if path.count == 1, root.tag != .none, let tag = path[0].initTag, tag == root.tag {
-                try truncate()
+                _ = try truncate(toCommitted: header.fileSize)
                 return SlotPointer(position: RootHeader.position, slot: root)
             }
 
             // Discard what an unfinished transaction left, after a crash.
-            try truncate()
-            scratchPosition = try storage.length
+            // The transaction starts where the storage then ends.
+            scratchPosition = try truncate(toCommitted: header.fileSize)
         } catch {
             throw lift(error)
         }
