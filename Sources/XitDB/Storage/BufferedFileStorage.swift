@@ -66,7 +66,8 @@ public final class BufferedFileStorage: WritableStorage {
     /// given yet. After a commit whose flush failed that is the commit's
     /// root header, which is the commit; it is put back if the
     /// replacement is given up, and dropped when the new file has the
-    /// name. `nil` when no replacement is under way.
+    /// name. `nil` when no replacement is under way, and that is how
+    /// ``abandonReplacement()`` knows that there is nothing to go back to.
     private var windowOfTheOldFile: (memory: MemoryBuffer, position: UInt64)?
 
     /// The most bytes the buffer holds before it is flushed.
@@ -398,13 +399,13 @@ public final class BufferedFileStorage: WritableStorage {
     /// go into the new file, and is thrown away with it; the window put
     /// aside when the replacement began is put back, at its place, so
     /// that the storage holds for the old file what it held. Nothing where
-    /// no replacement is under way.
+    /// no replacement is under way, which is where no window is kept
+    /// aside: one is kept from a replacement's beginning to its end and
+    /// at no other time.
     func abandonReplacement() {
-        guard file.isReplacing else { return }
-        if let kept = windowOfTheOldFile {
-            unsafe memory = kept.memory
-            unsafe memoryPosition = kept.position
-        }
+        guard let kept = windowOfTheOldFile else { return }
+        unsafe memory = kept.memory
+        unsafe memoryPosition = kept.position
         windowOfTheOldFile = nil
         fileLength = nil
         file.abandonReplacement()
