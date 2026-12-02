@@ -301,6 +301,77 @@ import XitDBHashing
         #expect(Self.error { _ = try Database(creating: first, hashing: SHA256.self) } == Self.failure)
     }
 
+    /// A creation whose root header's write is cut short, after none of
+    /// its eight bytes or after any number of them but all: the storage
+    /// holds a creation that did not finish, with its size still zero,
+    /// since a new database's committed size has only its last byte other
+    /// than zero. Opening refuses it and names the first commit's trailer,
+    /// which is whole; a recovery finishes it; and the next creation
+    /// creates over it. With all eight bytes written the database is
+    /// there: it opens, and creating refuses it. Run because the comment
+    /// of `init(creating:)` was first written from a reading that had a
+    /// write cut short leave a torn header, which here it cannot.
+    @Test(arguments: 0...8)
+    func aCreationCutShortAtItsRootHeader(keeping: Int) throws {
+        let size = try Database(creating: MemoryStorage(), hashing: SHA256.self).committedSize
+        let fault: Fault = keeping == 0 ? .failWrite(4) : .cutWriteShort(4, keeping: keeping)
+        let storage = FaultInjectingStorage(MemoryStorage(), faults: [fault])
+        #expect(
+            Self.error { _ = try Database(creating: storage, hashing: SHA256.self) }
+                == .commitInDoubt(committedSizeIfItStands: size, Self.failure))
+        storage.faults = []
+
+        // What the storage holds: a whole file of a new database's length,
+        // whose root header's size is zero, or whole.
+        let bytes = try readBytes(storage, at: 0, count: Int(try storage.length))
+        let header = try DatabaseHeader(reading: storage)
+        let position = Int(header.fileSizePosition)
+        #expect(UInt64(bytes.count) == size)
+        let whole = withUnsafeBytes(of: size.bigEndian) { Array($0) }
+        #expect(Array(bytes[position..<position + 8]) == (keeping == 8 ? whole : [UInt8](repeating: 0, count: 8)))
+
+        if keeping == 8 {
+            // The commit stands: the database opens, and is no storage to create in.
+            #expect(try Database(opening: storage, hashing: SHA256.self).committedSize == size)
+            #expect(throws: XitDBError.storageNotEmpty) { _ = try Database(creating: storage, hashing: SHA256.self) }
+        } else {
+            #expect(throws: XitDBError.untrustedRootHeader(lastVerified: size)) {
+                _ = try Database(opening: storage, hashing: SHA256.self)
+            }
+            // A recovery finishes the creation, here on a copy of the bytes.
+            let copy = MemoryStorage(bytes: bytes)
+            #expect(try Database.recover(copy, hashing: SHA256.self).committedSize == size)
+            #expect(try Database(opening: copy, hashing: SHA256.self).committedSize == size)
+            // And the next creation creates over it.
+            #expect(try Database(creating: storage, hashing: SHA256.self).committedSize == size)
+        }
+    }
+
+    /// A root header of a creation that is neither empty nor whole, which
+    /// a write cut short cannot leave and a storage that wrote the size's
+    /// bytes in another order, or other bytes, could: opening refuses it
+    /// as it refuses a creation that did not finish, creating refuses it
+    /// with `storageNotEmpty`, since what did not finish has a size of
+    /// zero, and a recovery finishes it.
+    @Test(arguments: [UInt64(1), 56, 58, 0x3900, .max])
+    func aCreationsRootHeaderThatIsNeitherEmptyNorWhole(recorded: UInt64) throws {
+        let clean = MemoryStorage()
+        let size = try Database(creating: clean, hashing: SHA256.self).committedSize
+        var bytes = clean.bytes
+        let position = Int(try DatabaseHeader(reading: clean).fileSizePosition)
+        withUnsafeBytes(of: recorded.bigEndian) { bytes.replaceSubrange(position..<position + 8, with: $0) }
+        let storage = MemoryStorage(bytes: bytes)
+
+        #expect(throws: XitDBError.untrustedRootHeader(lastVerified: size)) {
+            _ = try Database(opening: storage, hashing: SHA256.self)
+        }
+        #expect(throws: XitDBError.storageNotEmpty) { _ = try Database(creating: storage, hashing: SHA256.self) }
+        #expect(storage.bytes == bytes)
+        #expect(try Database.recover(storage, hashing: SHA256.self).committedSize == size)
+        #expect(try Database(opening: storage, hashing: SHA256.self).committedSize == size)
+        #expect(storage.bytes == clean.bytes)
+    }
+
     /// A recovery that rewrites the root header says the same of that
     /// write and of the sync after it.
     @Test func aRecoveryThatRewritesTheRootHeaderSaysTheSame() throws {
