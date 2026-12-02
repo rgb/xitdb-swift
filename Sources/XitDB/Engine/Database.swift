@@ -99,6 +99,9 @@ public final class Database {
     ///   `false`; so does the one opened after a creation or a recovery
     ///   threw ``XitDBError/commitNotSynced(_:)``, since those hand out no
     ///   database.
+    /// - Anything of a sync the program asked of the storage itself, of
+    ///   which the database is not told: it goes on saying `true` until
+    ///   its own ``sync()`` or a commit passes.
     /// - More than the storage's sync does. At ``Durability/ordered`` the
     ///   sync that passed promised order and not the drive's flush; at
     ///   ``Durability/unsynced`` it made no call at all; a
