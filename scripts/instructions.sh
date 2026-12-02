@@ -41,6 +41,25 @@
 # for a day.) Only macOS gives a process this count; on Linux the check says that and
 # passes.
 
+#
+# A LINE THAT IS NOT AMONG THE EIGHTEEN is not a figure as "the least of eight". The
+# benchmark prints, for a phase in memory, the counts of the run whose TIME was the
+# median of five runs made at five depths of the stack (Sources/XitDBBenchmark/main.swift,
+# `middle`), and which of the five that is changes from one run of the process to the
+# next. For the eighteen the least over the placements, taken twice, has repeated to a
+# tenth of an instruction, and they are held to that by their pinning. Another line may
+# not: the write of `map_transactions` gave single runs up to 680 instructions a
+# transaction apart from one binary (1.2%), and the least of eight missed its floor in
+# four rounds of nine (2026-12-02, on two binaries that were one file byte for byte). A
+# release's notes had said "about 285 instructions a commit" from two such rounds, where
+# the floors gave 124. So, when a figure of a line that is not gated goes into notes or a
+# report:
+#   - look at its single runs first, every value, and say how far apart they are;
+#   - take rounds of the eight placements until the least has been seen twice within an
+#     instruction, at each commit compared, in one sitting, the binaries built beforehand
+#     and compared (two commits whose code is the same give one file);
+#   - give the figure with how it was taken: how many runs, and that it is their floor.
+
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
