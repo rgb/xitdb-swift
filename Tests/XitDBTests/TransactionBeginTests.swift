@@ -253,6 +253,55 @@ final class AskCountingStorage: WritableStorage {
         #expect(try Self.number(in: database) == 2)
     }
 
+    /// After the cut of a transaction's begin the storage is shorter than
+    /// the reader last knew it, and a count is held against the storage as
+    /// it is now, not as it was before the cut. A list whose header was
+    /// damaged to count fifty thousand elements has room for them while
+    /// half a megabyte left by a process that died lies beyond the
+    /// committed size, and is taken at its word; inside the next
+    /// transaction, whose begin has cut that away, the count has no room
+    /// and is refused. (A hand mutant that left the reader its old length
+    /// after the cut passed every test before this one.)
+    @Test func aCountIsHeldAgainstTheStorageAsItIsAfterTheCut() throws {
+        let storage = AskCountingStorage()
+        let database = try Database(creating: storage, hashing: SHA256.self)
+        try database.withTransaction { root in
+            let list = try ArrayList<ReadWrite>(HashMap(root).putCursor(forKey: "list"))
+            for number in 0..<3 as Range<UInt64> { try list.append(number) }
+        }
+        let committed = try database.committedSize
+
+        /// The list's count, read at a root.
+        func count(at root: Cursor<ReadOnly>) throws(XitDBError) -> UInt64 {
+            guard let list = try HashMap(root).cursor(forKey: "list") else { throw .keyNotFound }
+            return try ArrayList(list).count
+        }
+        #expect(try count(at: database.rootCursor.readOnly) == 3)
+
+        // The damage: the header's size, fifty thousand, whose slots alone
+        // would be 450,000 bytes.
+        let slot = try #require(try HashMap(database.rootCursor.readOnly).cursor(forKey: "list")).slot
+        let header = try database.reader.arrayListHeader(at: slot.value)
+        let damaged = ArrayListHeader(size: 50_000, ptr: header.ptr)
+        let bytes = InlineArray<16, UInt8> { (output: inout OutputSpan<UInt8>) in damaged.encode(into: &output) }
+        try storage.memory.write(bytes.span, at: slot.value)
+        // What a process that died left beyond the committed size.
+        try writeBytes(storage.memory, [UInt8](repeating: 0, count: 500_000), at: committed)
+
+        // Held against the storage as long as it is, the count has room.
+        #expect(try count(at: database.rootCursor.readOnly) == 50_000)
+
+        // The next transaction's begin cuts what was left, and inside it
+        // the count is held against what is there.
+        storage.countAnew()
+        var inside: Result<UInt64, XitDBError>?
+        try database.withTransaction { root in
+            inside = Result { () throws(XitDBError) in try count(at: root.readOnly) }
+        }
+        #expect(storage.cuts == 1)
+        #expect(inside == .failure(.invalidCount))
+    }
+
     /// A transaction that began and then failed is cut back as it always
     /// was: the storage is as long as what is committed, and the next
     /// transaction has nothing to cut.
