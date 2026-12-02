@@ -791,3 +791,197 @@ import XitDBHashing
         }
     }
 }
+
+/// Whether the next commit that passes puts an earlier commit on the disk,
+/// after that one threw `commitNotSynced` (the docs session's first
+/// reader's question of brief docs-13). A sync is of the file and not of
+/// one commit's bytes, so the answer is in the order of the calls a storage
+/// makes of its file: the earlier commit's root header is written to the
+/// file before the later commit's syncs, the last of which is the call
+/// that waits for the drive at full durability. What the drive then does
+/// is the system's promise, which no test of this package sees.
+@Suite struct TheNextCommitAfterOneNotSyncedTests {
+    /// What a storage asked of its file: a write of so many bytes at an
+    /// offset, or a sync call with what it returned.
+    enum Asked: Equatable {
+        case write(at: UInt64, count: Int)
+        case sync(SyncCall, returned: Int32)
+    }
+
+    /// The calls a storage makes of its file, in order, and which fail.
+    final class Record {
+        var asked: [Asked] = []
+        /// Where the root header's committed size is.
+        var rootHeaderPosition: UInt64 = .max
+        /// Whether the next write at the root header fails.
+        var failsTheRootHeadersWrite = false
+        /// Whether the sync calls fail that follow the next write at the
+        /// root header, until this is put back.
+        var failsTheSyncsAfterTheRootHeader = false
+        private var syncsFail = false
+
+        func calls() -> FileCalls {
+            var calls = FileCalls()
+            calls.write = { [self] (descriptor: Int32, bytes: Span<UInt8>, offset: UInt64) throws(XitDBError) in
+                if offset == rootHeaderPosition {
+                    if failsTheRootHeadersWrite {
+                        failsTheRootHeadersWrite = false
+                        throw .storageFailure(errno: EIO)
+                    }
+                    if failsTheSyncsAfterTheRootHeader { syncsFail = true }
+                }
+                try Platform.writeFile(descriptor, bytes, at: offset)
+                asked.append(.write(at: offset, count: bytes.count))
+            }
+            calls.sync = { [self] (descriptor: Int32, call: SyncCall) in
+                let returned = syncsFail ? EIO : Platform.syncFile(descriptor, call)
+                asked.append(.sync(call, returned: returned))
+                return returned
+            }
+            return calls
+        }
+
+        /// The storage's syncs pass again, and the record starts anew.
+        func startAnew() {
+            (failsTheRootHeadersWrite, failsTheSyncsAfterTheRootHeader, syncsFail) = (false, false, false)
+            asked = []
+        }
+    }
+
+    /// How the earlier commit fails to be synced.
+    enum Failure: String, CaseIterable, CustomTestStringConvertible {
+        /// Through a file storage: the root header is written, and the
+        /// sync after it fails.
+        case theSyncOfAFileStorage
+        /// Through a buffered storage: the flush writes the root header,
+        /// and the sync after it fails.
+        case theSyncOfABufferedStorage
+        /// Through a buffered storage: the flush's write of the root
+        /// header fails, and the header stays in the window.
+        case theFlushOfABufferedStorage
+
+        var testDescription: String { rawValue }
+    }
+
+    /// The error of a transaction that puts a number under "n".
+    private static func error(ofPutting number: UInt64, in database: Database) -> XitDBError? {
+        do {
+            try database.withTransaction { root in try HashMap(root).put(number, forKey: "n") }
+            return nil
+        } catch let error as XitDBError {
+            return error
+        } catch {
+            Issue.record("not the library's error: \(error)")
+            return nil
+        }
+    }
+
+    /// A storage at full durability whose calls are recorded, and the
+    /// database created in it with 1 under "n".
+    private static func database(
+        _ failure: Failure, at path: String, _ record: Record
+    ) throws -> (database: Database, storage: any WritableStorage) {
+        let file = try FileStorage(
+            path: path, access: .create, durability: .full, reading: .fileCalls,
+            segmentSize: FileStorage.defaultSegmentSize, calls: record.calls())
+        let storage: any WritableStorage = failure == .theSyncOfAFileStorage ? file : BufferedFileStorage(file)
+        let database = try Database(creating: storage, hashing: SHA256.self)
+        record.rootHeaderPosition = database.header.fileSizePosition
+        #expect(error(ofPutting: 1, in: database) == nil)
+        return (database, storage)
+    }
+
+    /// The sync call that waits for the drive where the system has one,
+    /// and the plain one elsewhere: what a commit's last sync comes to at
+    /// full durability.
+    private static var lastSyncOfACommit: SyncCall {
+        #if canImport(Darwin)
+            .full
+        #else
+            .plain
+        #endif
+    }
+
+    /// After a commit that was not synced, the next commit that passes
+    /// makes its two syncs of the file, the second the one that waits for
+    /// the drive, and by then the earlier commit's root header has been
+    /// written to the file: by that commit itself, or, where its flush
+    /// failed, as the next transaction begins to write. So when the later
+    /// commit has returned, the earlier one is on the disk as far as the
+    /// later one is.
+    @Test(arguments: Failure.allCases)
+    func theNextCommitThatPassesSyncsTheFileWithTheEarlierCommitInIt(failure: Failure) throws {
+        let directory = try TemporaryDirectory()
+        let record = Record()
+        let (database, _) = try Self.database(failure, at: directory.path(), record)
+        let rootHeader = Asked.write(at: record.rootHeaderPosition, count: 8)
+
+        // The commit that is not synced.
+        record.startAnew()
+        if failure == .theFlushOfABufferedStorage {
+            record.failsTheRootHeadersWrite = true
+        } else {
+            record.failsTheSyncsAfterTheRootHeader = true
+        }
+        #expect(Self.error(ofPutting: 2, in: database) == .commitNotSynced(.storageFailure(errno: EIO)))
+        let earlier = record.asked
+        let size = try database.committedSize
+        // Its root header is in the file where the write passed, and no
+        // sync call passed after it.
+        #expect(earlier.contains(rootHeader) == (failure != .theFlushOfABufferedStorage))
+        if let written = earlier.lastIndex(of: rootHeader) {
+            #expect(!earlier[written...].contains { if case .sync(_, returned: 0) = $0 { true } else { false } })
+        }
+
+        // The next commit, which passes.
+        record.startAnew()
+        #expect(Self.error(ofPutting: 3, in: database) == nil)
+        let later = record.asked
+        // Its last call is the sync that ends a commit at full durability,
+        // and it passed.
+        #expect(later.last == .sync(Self.lastSyncOfACommit, returned: 0))
+        // Where the earlier commit's root header had stayed in the window,
+        // it was written to the file first, with that commit's size, before
+        // any sync of this one; and this commit's own root header after it.
+        let headers = later.indices.filter { later[$0] == rootHeader }
+        #expect(headers.count == (failure == .theFlushOfABufferedStorage ? 2 : 1))
+        let firstSync = try #require(later.firstIndex { if case .sync = $0 { true } else { false } })
+        if failure == .theFlushOfABufferedStorage {
+            #expect(headers.first.map { $0 < firstSync } == true)
+        }
+        // Every write this storage made of the earlier commit came before
+        // this commit's last sync, which is of the whole file.
+        #expect(try database.committedSize > size)
+        let reader = try ReadOnlyDatabase(path: directory.path(), hashing: SHA256.self)
+        #expect(try HashMap(reader.rootCursor).value(forKey: "n", as: UInt64.self) == 3)
+    }
+
+    /// A program with nothing more to commit asks the storage for the
+    /// sync itself: `sync(.afterRootHeader)` flushes what a buffered
+    /// storage still holds and makes the call that the commit's second
+    /// sync makes, which the commit that was not synced lacked.
+    @Test(arguments: Failure.allCases)
+    func aProgramWithNothingMoreToCommitSyncsTheStorageItself(failure: Failure) throws {
+        let directory = try TemporaryDirectory()
+        let record = Record()
+        let (database, storage) = try Self.database(failure, at: directory.path(), record)
+        let rootHeader = Asked.write(at: record.rootHeaderPosition, count: 8)
+
+        record.startAnew()
+        if failure == .theFlushOfABufferedStorage {
+            record.failsTheRootHeadersWrite = true
+        } else {
+            record.failsTheSyncsAfterTheRootHeader = true
+        }
+        #expect(Self.error(ofPutting: 2, in: database) == .commitNotSynced(.storageFailure(errno: EIO)))
+
+        record.startAnew()
+        try storage.sync(.afterRootHeader)
+        let asked = record.asked
+        #expect(asked.last == .sync(Self.lastSyncOfACommit, returned: 0))
+        // The root header that had stayed in the window is written first.
+        #expect(asked.contains(rootHeader) == (failure == .theFlushOfABufferedStorage))
+        let reader = try ReadOnlyDatabase(path: directory.path(), hashing: SHA256.self)
+        #expect(try HashMap(reader.rootCursor).value(forKey: "n", as: UInt64.self) == 2)
+    }
+}
