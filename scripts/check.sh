@@ -4,11 +4,12 @@
 #
 #   1. debug build and tests, what must not compile, and the conformance suite's test
 #      of two processes with the port's reader, where the suite is beside the package
-#   2. release build and tests, the instructions of the in-memory lines, of three
-#      reads through a mapped file and of two through a snapshot against their figures
-#      (compared on macOS, on the toolchain, the processor and the major version of
-#      the system the figures were taken on), a smoke run of the benchmark and the
-#      corruption fuzzer
+#   2. release build and tests, the functions of the release build that ask the
+#      runtime for generic metadata against their list (compared on arm64), the
+#      instructions of the in-memory lines, of three reads through a mapped file and
+#      of two through a snapshot against their figures (compared on macOS, on the
+#      toolchain, the processor and the major version of the system the figures were
+#      taken on), a smoke run of the benchmark and the corruption fuzzer
 #      Every run of the tests has a time limit (scripts/limit.sh), and the limit is
 #      tried on a test planted to sleep.
 #   3. import check for Sources/XitDB, that only the tests' own target for it
@@ -316,6 +317,18 @@ fi
 # The plain release build is what a client compiles.
 step "Release build"
 swift build -c release "${strict[@]}"
+
+# What a read through a collection must not do: ask the Swift runtime for the metadata
+# of one of the library's generic types at every call, a lookup in the runtime's table
+# that a client in another module cannot compile away. Thirteen marks on the cursor's
+# read entries keep the reads from it, and nothing a test can observe changes when one
+# is lost. So the functions of this build's object that do ask are held to a list by
+# name: one that asks and is not listed fails the gate, and so does a listed one that
+# no longer asks. Here, on the build a client compiles, before the tests' build
+# replaces it. The script says how it reads the object, and that it compares on arm64
+# and only prints on another processor.
+step "Functions that ask the runtime for generic metadata"
+scripts/metadata-lookups.sh check
 
 # What a write, a read and a walk cost in memory, and a map's compaction there, what
 # three reads cost through a mapped file (a map's by hash, a list's by index, typed

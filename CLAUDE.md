@@ -46,7 +46,9 @@ work; nothing in `Sources/XitDB` or `Sources/XitDBHashing` may depend on it.
 Warnings are errors throughout. In order: the debug build and tests; a test planted to sleep, which shows
 that the time limit every run of the tests has does end a run; what must not compile; the conformance suite's
 test of two processes with the port's reader, where the suite is beside the package; the snapshot
-concurrency suite under the thread sanitizer; the release build; the instruction counts of eighteen lines
+concurrency suite under the thread sanitizer; the release build; the functions of that build that ask the
+runtime for generic metadata at every call, by name against their list, so that no read through a collection
+does (compared on arm64, surveyed and printed on another processor); the instruction counts of eighteen lines
 against their figures, thirteen in memory, a map's compaction the last of them, three reads through a mapped file
 and two through a snapshot (compared on macOS, on the toolchain the figures were taken on); the release
 tests; a smoke run of the benchmark and the corruption fuzzer; the step that keeps tests that start a process

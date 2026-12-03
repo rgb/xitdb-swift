@@ -1,0 +1,68 @@
+# The functions of the library's release build that ask the Swift runtime for the
+# metadata of one of the library's own generic types each time they run: what
+# scripts/metadata-lookups.sh holds the gate's plain release build to, by name. A name a
+# line, as `swift-demangle` writes it; a line that begins with `#` is not a name, and
+# says why the name under it is here.
+#
+# Taken on arm64, macOS and Linux, with Swift 6.4.2: the two give the same names, and
+# the list is compared there. On another processor the step prints what it finds and
+# compares nothing.
+#
+# None of these is on the path of a read made for each element or each key. A function
+# that is, and asks, is what the step is for: it does not go on this list, it gets the
+# cursor's entry it calls marked (the comment at the first `@inline(__always)` in
+# Sources/XitDB/Cursor/Cursor.swift).
+
+# THE INITIALISER OF A READ-ONLY COLLECTION FROM A CURSOR OF ANOTHER ACCESS, eight of
+# them: `HashMap<ReadOnly>(aCursor)`. It is generic over the given cursor's access by
+# its own signature, and to take that cursor's read-only twin it asks for `Cursor<A1>`'s
+# metadata, at up to four places. A client pays it once for a collection it opens, not
+# once for a read of it. A mark on the twin's initialiser does not take it away (tried
+# in brief 45, the count stayed eighteen); not mended there, and on the port's list.
+# ArrayList: once for each `ArrayList<ReadOnly>` made from a cursor.
+(extension in XitDB):XitDB.ArrayList< where A == XitDB.ReadOnly>.init<A where A1: XitDB.CursorAccess>(XitDB.Cursor<A1>) throws(XitDB.XitDBError) -> XitDB.ArrayList<XitDB.ReadOnly>
+# CountedHashMap: once for each `CountedHashMap<ReadOnly>` made from a cursor.
+(extension in XitDB):XitDB.CountedHashMap< where A == XitDB.ReadOnly>.init<A where A1: XitDB.CursorAccess>(XitDB.Cursor<A1>) throws(XitDB.XitDBError) -> XitDB.CountedHashMap<XitDB.ReadOnly>
+# CountedHashSet: once for each `CountedHashSet<ReadOnly>` made from a cursor.
+(extension in XitDB):XitDB.CountedHashSet< where A == XitDB.ReadOnly>.init<A where A1: XitDB.CursorAccess>(XitDB.Cursor<A1>) throws(XitDB.XitDBError) -> XitDB.CountedHashSet<XitDB.ReadOnly>
+# HashMap: once for each `HashMap<ReadOnly>` made from a cursor.
+(extension in XitDB):XitDB.HashMap< where A == XitDB.ReadOnly>.init<A where A1: XitDB.CursorAccess>(XitDB.Cursor<A1>) throws(XitDB.XitDBError) -> XitDB.HashMap<XitDB.ReadOnly>
+# HashSet: once for each `HashSet<ReadOnly>` made from a cursor.
+(extension in XitDB):XitDB.HashSet< where A == XitDB.ReadOnly>.init<A where A1: XitDB.CursorAccess>(XitDB.Cursor<A1>) throws(XitDB.XitDBError) -> XitDB.HashSet<XitDB.ReadOnly>
+# LinkedArrayList: once for each `LinkedArrayList<ReadOnly>` made from a cursor.
+(extension in XitDB):XitDB.LinkedArrayList< where A == XitDB.ReadOnly>.init<A where A1: XitDB.CursorAccess>(XitDB.Cursor<A1>) throws(XitDB.XitDBError) -> XitDB.LinkedArrayList<XitDB.ReadOnly>
+# SortedMap: once for each `SortedMap<ReadOnly>` made from a cursor.
+(extension in XitDB):XitDB.SortedMap< where A == XitDB.ReadOnly>.init<A where A1: XitDB.CursorAccess>(XitDB.Cursor<A1>) throws(XitDB.XitDBError) -> XitDB.SortedMap<XitDB.ReadOnly>
+# SortedSet: once for each `SortedSet<ReadOnly>` made from a cursor.
+(extension in XitDB):XitDB.SortedSet< where A == XitDB.ReadOnly>.init<A where A1: XitDB.CursorAccess>(XitDB.Cursor<A1>) throws(XitDB.XitDBError) -> XitDB.SortedSet<XitDB.ReadOnly>
+
+# THE GETTER OF A COLLECTION'S `cursor`, eight of them. The property is stored, and the
+# getter that is compiled for any access needs `Cursor<A>`'s metadata to copy the cursor
+# out. A client does not call it: the package is built without library evolution, so
+# a client reads the stored property where it lies. Nothing in the library calls it on
+# a read's path either.
+# ArrayList: the stored cursor, copied out for any access; not called by a client.
+XitDB.ArrayList.cursor.getter : XitDB.Cursor<A>
+# CountedHashMap: the stored cursor, copied out for any access; not called by a client.
+XitDB.CountedHashMap.cursor.getter : XitDB.Cursor<A>
+# CountedHashSet: the stored cursor, copied out for any access; not called by a client.
+XitDB.CountedHashSet.cursor.getter : XitDB.Cursor<A>
+# HashMap: the stored cursor, copied out for any access; not called by a client.
+XitDB.HashMap.cursor.getter : XitDB.Cursor<A>
+# HashSet: the stored cursor, copied out for any access; not called by a client.
+XitDB.HashSet.cursor.getter : XitDB.Cursor<A>
+# LinkedArrayList: the stored cursor, copied out for any access; not called by a client.
+XitDB.LinkedArrayList.cursor.getter : XitDB.Cursor<A>
+# SortedMap: the stored cursor, copied out for any access; not called by a client.
+XitDB.SortedMap.cursor.getter : XitDB.Cursor<A>
+# SortedSet: the stored cursor, copied out for any access; not called by a client.
+XitDB.SortedSet.cursor.getter : XitDB.Cursor<A>
+
+# `forEachElement(as:_:)` OF THE TWO LISTS. It makes an `ElementIterator` of the
+# caller's element type, and the metadata it asks for is `ElementIterator<A1>`'s: the
+# caller's own generic argument and not the access, so no mark on the cursor reaches it.
+# Once for a walk, not once for each element.
+# ArrayList: once for each walk by `forEachElement(as:)`.
+XitDB.ArrayList.forEachElement<A where A1: XitDB.StorableValue>(as: A1.Type, _: (A1) throws -> ()) throws -> ()
+# LinkedArrayList: once for each walk by `forEachElement(as:)`.
+XitDB.LinkedArrayList.forEachElement<A where A1: XitDB.StorableValue>(as: A1.Type, _: (A1) throws -> ()) throws -> ()
