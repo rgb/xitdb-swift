@@ -1016,8 +1016,16 @@ public final class Database {
     ///   holds the size, as after a write that returned, and the error is
     ///   `commitNotSynced`: no sync followed.
     /// - The bytes are the size from before: nothing was committed, and
-    ///   the storage's error is thrown as it came. What the call wrote
-    ///   past that size is a leftover, which a transaction's path cuts.
+    ///   the storage's error is thrown as it came, whatever follows. What
+    ///   the call wrote past that size is a leftover. A transaction's
+    ///   path cuts it as the failed transaction ends; where the engine
+    ///   holds a size, which is then this one, that cut writes it into
+    ///   the root header first
+    ///   (``truncate(toCommitted:rootHeaderWritten:)``), and if that write
+    ///   fails nothing is cut and the error stays the storage's:
+    ///   `commitInDoubt` does not come of it. A replica's sync from its
+    ///   source cuts nothing as it ends: its next such sync cuts as it
+    ///   begins, or the next transaction.
     /// - The read fails, or gives other bytes, as a torn write leaves:
     ///   where the engine holds no size, the commit is in doubt, and
     ///   nothing is cut. Where it holds the size of an earlier commit
