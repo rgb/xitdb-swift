@@ -15,6 +15,14 @@ import XitDBHashing
 /// taken for written, so that a later sync has nothing of them to write
 /// and passes. If the storage is set to, a failed sync also throws those
 /// bytes away, and memory gives the disk's again: the bytes from before.
+/// A test can also have it throw them away later, as a system does that
+/// keeps such bytes only until it wants the memory
+/// (``givesBackWhatAFailedSyncLost()``). Where the disk never had a byte,
+/// because the file was shorter there, memory gives a zero.
+///
+/// It can also play the file of a writer that made no sync, as a database
+/// at no durability makes none: a sync asked of it then does nothing, and
+/// what was written stays owed (``makesNoSync``).
 ///
 /// It is a model for the engine's part. No test here can make a system
 /// fail a sync, and nothing in it shows what a system does.
@@ -27,6 +35,10 @@ final class SystemLikeStorage: WritableStorage {
     private(set) var disk: [UInt8] = []
     /// The bytes of memory that are owed to the disk.
     private var owed: [Range<Int>] = []
+    /// The bytes of memory that a failed sync could not write and forgot,
+    /// and that nothing has written since: memory has them, the disk does
+    /// not, and no later sync writes them.
+    private var lost: [Range<Int>] = []
 
     /// A storage that starts with these bytes, in memory and on the disk.
     init(bytes: [UInt8] = []) {
@@ -67,8 +79,34 @@ final class SystemLikeStorage: WritableStorage {
     var throwsAwayWhatAFailedSyncCouldNotWrite = false
     /// The offset at which a write fails, having written nothing.
     var failsWritesAt: UInt64?
+    /// Whether a sync does nothing at all, as for a writer that asks for
+    /// none: what was written stays in memory and owed to the disk.
+    var makesNoSync = false
     /// How many syncs were asked.
     private(set) var syncs = 0
+
+    /// The system throws away, now, what a failed sync could not write and
+    /// nothing has written since: memory gives the disk's bytes there
+    /// again, and zeros where the disk's file was shorter.
+    func givesBackWhatAFailedSyncLost() {
+        for range in lost {
+            for index in range where index < memory.count {
+                memory[index] = index < disk.count ? disk[index] : 0
+            }
+        }
+        lost = []
+    }
+
+    /// Takes a range of bytes out of a list of ranges.
+    private static func removing(_ written: Range<Int>, from ranges: [Range<Int>]) -> [Range<Int>] {
+        ranges.flatMap { range -> [Range<Int>] in
+            guard range.overlaps(written) else { return [range] }
+            var left: [Range<Int>] = []
+            if range.lowerBound < written.lowerBound { left.append(range.lowerBound..<written.lowerBound) }
+            if written.upperBound < range.upperBound { left.append(written.upperBound..<range.upperBound) }
+            return left
+        }
+    }
 
     func read(into buffer: inout MutableSpan<UInt8>, range: Range<Int>, at offset: UInt64) throws(XitDBError) -> Int {
         if offset == failsReadsAt { throw Self.failure }
@@ -110,7 +148,11 @@ final class SystemLikeStorage: WritableStorage {
         for index in 0..<count {
             memory[start + index] = bytes[index]
         }
-        if count > 0 { owed.append(start..<end) }
+        if count > 0 {
+            owed.append(start..<end)
+            // written again: the system owes these bytes to the disk anew
+            lost = Self.removing(start..<end, from: lost)
+        }
         if kept != nil {
             if readsThereFailAfterAFailedWrite { failsReadsAt = offset }
             throw Self.failure
@@ -125,23 +167,21 @@ final class SystemLikeStorage: WritableStorage {
             let clamped = range.clamped(to: 0..<memory.count)
             return clamped.isEmpty ? nil : clamped
         }
+        lost = lost.compactMap { range in
+            let clamped = range.clamped(to: 0..<memory.count)
+            return clamped.isEmpty ? nil : clamped
+        }
     }
 
     func flush() throws(XitDBError) {}
 
     func sync(_ point: SyncPoint) throws(XitDBError) {
         syncs += 1
+        if makesNoSync { return }
         if point == .afterRootHeader, failsTheSyncAfterARootHeader {
-            let lost = owed
+            lost += owed
             owed = []
-            if throwsAwayWhatAFailedSyncCouldNotWrite {
-                for range in lost {
-                    // What was never on the disk at all has nothing to go
-                    // back to; the tests here lose a root header, which was.
-                    precondition(range.upperBound <= disk.count, "a lost write past what the disk has")
-                    memory.replaceSubrange(range, with: disk[range])
-                }
-            }
+            if throwsAwayWhatAFailedSyncCouldNotWrite { givesBackWhatAFailedSyncLost() }
             throw Self.failure
         }
         if disk.count > memory.count {

@@ -74,11 +74,11 @@ final class AskRecordingStorage: WritableStorage {
 /// What is held: what the call asks of each storage and at each
 /// durability; that it makes the sync a commit lacked, through a file
 /// storage and through a buffered one whose buffer still holds the root
-/// header; what its error is, by whether the database held a commit when
-/// the call was made; where it is refused; and every change of
-/// `hasUnsyncedCommit`, which is `true` from a root header's write, a
-/// commit's or the sync's own, until a sync after one passes. What a sync
-/// that failed leaves behind is in `ASyncThatFailedIsOwedTests`.
+/// header; what its error is, by whether the database holds a commit;
+/// where it is refused; and every change of `hasUnsyncedCommit`, which is
+/// `true` from a root header's write, a commit's or the sync's own, until a
+/// sync after one passes. What a sync that failed leaves behind, and why it
+/// holds nothing, is in `ASyncThatFailedIsOwedTests`.
 @Suite struct DatabaseSyncTests {
     typealias Record = TheNextCommitAfterOneNotSyncedTests.Record
     typealias FileAsked = TheNextCommitAfterOneNotSyncedTests.Asked
@@ -365,63 +365,54 @@ final class AskRecordingStorage: WritableStorage {
 
     // MARK: What it throws: by whether the database holds a commit
 
-    /// Where the database holds no commit that is not synced when the call
-    /// is made, a sync of its own that fails throws the storage's error as
-    /// it came, of the storage's kind: on a database whose commits are
-    /// synced, on one just opened, and after a root header's write that
-    /// committed nothing, though a sync is owed then. Where it holds one,
-    /// the error is `commitNotSynced` with the storage's inside, of the
-    /// commit's kind: what a write that waits on the sync is to be told.
+    /// Where the database holds no commit that is not synced, a sync of
+    /// its own that fails throws the storage's error as it came, of the
+    /// storage's kind: on a database whose commits are synced, on one just
+    /// opened, and after a root header's write that committed nothing,
+    /// though a sync is owed then. Where it holds one, the error is
+    /// `commitNotSynced` with the storage's inside, of the commit's kind:
+    /// what a write that waits on the sync is to be told.
     ///
-    /// And it holds one from a sync of its own that wrote the root header
-    /// and then failed (`ASyncThatFailedIsOwedTests`), so the second of two
-    /// such calls says `commitNotSynced` where the first said the storage's
-    /// error. (Up to 0.8.2 the first changed nothing, and every one of them
-    /// threw the storage's error.)
+    /// A sync that fails holds nothing: the second of two that fail throws
+    /// what the first threw. What it leaves is a sync owed, from its write
+    /// of the root header being tried (`ASyncThatFailedIsOwedTests`; up to
+    /// 0.8.2 the flag stayed `false` here).
     @Test func aSyncThatFailsSaysWhetherACommitStandsUnsynced() throws {
-        let notSynced = XitDBError.commitNotSynced(Self.failure)
-
         // nothing held: commits synced
         let (database, storage) = try Self.databaseInAStorageOfTheCallersOwn()
         storage.failsTheSyncAfterARootHeader = true
         #expect(throws: Self.failure) { try database.sync() }
         #expect(Self.failure.kind == .storage)
-        // a sync is owed from then, and the size it wrote is held
         #expect(database.hasUnsyncedCommit)
-        #expect(throws: notSynced) { try database.sync() }
-        #expect(notSynced.kind == .commit)
+        #expect(throws: Self.failure) { try database.sync() }
 
         // nothing held: a database just opened on the same storage
         let opened = try Database(opening: storage, hashing: SHA256.self)
-        #expect(!opened.hasUnsyncedCommit)
         #expect(throws: Self.failure) { try opened.sync() }
-        #expect(opened.hasUnsyncedCommit)
 
         // nothing held, and a sync owed: a root header's write that wrote
-        // nothing and committed nothing; and the sync's own write of it,
-        // which fails the same way and holds nothing either
-        let (owing, owingStorage) = try Self.databaseInAStorageOfTheCallersOwn()
-        owingStorage.failsWritesAt = owing.header.fileSizePosition
-        #expect(Self.error(ofPutting: 2, in: owing) == Self.failure)
-        #expect(owing.hasUnsyncedCommit)
-        #expect(throws: Self.failure) { try owing.sync() }
-        #expect(throws: Self.failure) { try owing.sync() }
-        owingStorage.failsWritesAt = nil
-        owingStorage.failsTheSyncAfterARootHeader = true
-        #expect(throws: Self.failure) { try owing.sync() }
-        #expect(owing.hasUnsyncedCommit)
+        // nothing and committed nothing
+        storage.failsTheSyncAfterARootHeader = false
+        storage.failsWritesAt = database.header.fileSizePosition
+        #expect(Self.error(ofPutting: 2, in: database) == Self.failure)
+        #expect(database.hasUnsyncedCommit)
+        #expect(throws: Self.failure) { try database.sync() }
+        storage.failsWritesAt = nil
+        storage.failsTheSyncAfterARootHeader = true
+        #expect(throws: Self.failure) { try database.sync() }
+        #expect(database.hasUnsyncedCommit)
 
         // a commit held: the sync after it failed
-        let (holding, holdingStorage) = try Self.databaseInAStorageOfTheCallersOwn()
-        holdingStorage.failsTheSyncAfterARootHeader = true
-        #expect(Self.error(ofPutting: 2, in: holding) == notSynced)
-        #expect(throws: notSynced) { try holding.sync() }
+        storage.failsTheSyncAfterARootHeader = true
+        let notSynced = XitDBError.commitNotSynced(Self.failure)
+        #expect(Self.error(ofPutting: 2, in: database) == notSynced)
+        #expect(throws: notSynced) { try database.sync() }
+        #expect(notSynced.kind == .commit)
         // and made good, nothing is held again
-        holdingStorage.failsTheSyncAfterARootHeader = false
-        try holding.sync()
-        #expect(!holding.hasUnsyncedCommit)
-        holdingStorage.failsTheSyncAfterARootHeader = true
-        #expect(throws: Self.failure) { try holding.sync() }
+        storage.failsTheSyncAfterARootHeader = false
+        try database.sync()
+        storage.failsTheSyncAfterARootHeader = true
+        #expect(throws: Self.failure) { try database.sync() }
     }
 
     // MARK: Whether a sync is owed

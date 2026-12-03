@@ -32,10 +32,12 @@ final class DatabaseIdentity {
     /// The committed size the engine holds for a commit it has made and
     /// that is not known to be synced: the size it wrote into the root
     /// header, from that write returning until a sync after a root header
-    /// passes. It holds one as well for the commit whose root header its
-    /// own sync wrote again, where the storage's sync then failed
-    /// (``Database/sync()``). `nil` at every other time, and always for a
-    /// database that only reads.
+    /// passes. `nil` at every other time, and always for a database that
+    /// only reads. A size is held only for a commit the engine made: of
+    /// those it knows that the bytes under the size went to the disk in a
+    /// sync that passed before the root header named them, which it does
+    /// not know of a root header it has only written again
+    /// (``Database/sync()``).
     ///
     /// While a size is held the reader goes by it and does not ask the
     /// storage for the root header's (``DatabaseReader/rootHeader()``). A
@@ -533,18 +535,6 @@ final class DatabaseReader {
     /// The most recently committed root slot.
     func rootSlot() throws(XitDBError) -> Slot {
         try rootHeader().root
-    }
-
-    /// Whether `size` is a commit's: no smaller than a database, no more
-    /// than the storage holds now, and ending with a root trailer of this
-    /// database. It is what ``rootHeader()`` asks of the committed size it
-    /// reads, asked of a size the caller names, and answered without an
-    /// error: a size that cannot be shown to be a commit's is not taken
-    /// for one.
-    func isACommitsSize(_ size: UInt64) -> Bool {
-        guard size >= identity.header.minimumFileSize else { return false }
-        guard let length = try? storage.length, length >= size else { return false }
-        return (try? rootTrailer(endingAt: size)) != nil
     }
 
     /// The trailer that ends at `end`.

@@ -449,10 +449,7 @@ public enum XitDBError: Error, Sendable {
     /// commit stands then too, and no sync followed it. And it is what
     /// ``Database/sync()`` throws where it fails while the database holds
     /// such a commit: the commit stands as before, and its sync is still
-    /// owed. The database holds one as well after a ``Database/sync()``
-    /// whose write of the root header passed and whose sync failed, for
-    /// the commit that root header names: that call throws the storage's
-    /// error, and one made again that fails throws this.
+    /// owed.
     ///
     /// The database is not as it was: what the transaction wrote is
     /// committed, this database reads it, and the next transaction builds
