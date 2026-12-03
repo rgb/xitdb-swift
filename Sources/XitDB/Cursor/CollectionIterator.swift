@@ -76,6 +76,7 @@ extension Cursor {
     /// - Throws: ``XitDBError/unexpectedTag`` if the slot holds something
     ///   that is not a collection, ``XitDBError/staleCursor`` if this cursor
     ///   is from a transaction that did not commit.
+    @inline(__always)
     public func iterator() throws(XitDBError) -> CollectionIterator {
         try checkReadable()
         let slot = try resolved().slot
@@ -89,6 +90,7 @@ extension Cursor {
 
     /// An iterator over the array list the slot holds, starting at one of
     /// its elements.
+    @inline(__always)
     func iterator(fromArrayListIndex index: Int64) throws(XitDBError) -> CollectionIterator {
         try checkReadable()
         let slot = try resolved().slot
@@ -102,6 +104,7 @@ extension Cursor {
 
     /// An iterator over the linked array list the slot holds, starting at
     /// one of its elements.
+    @inline(__always)
     func iterator(fromLinkedArrayListIndex index: Int64) throws(XitDBError) -> CollectionIterator {
         try checkReadable()
         let slot = try resolved().slot
@@ -115,6 +118,7 @@ extension Cursor {
 
     /// An iterator over the sorted map or set the slot holds, starting at
     /// one of its entries.
+    @inline(__always)
     func iterator(fromSortedMapIndex index: Int64) throws(XitDBError) -> CollectionIterator {
         try checkReadable()
         let slot = try resolved().slot
@@ -128,6 +132,7 @@ extension Cursor {
 
     /// An iterator over the sorted map or set the slot holds, starting at
     /// the first entry whose key is not below `key`.
+    @inline(__always)
     func iterator(fromSortedMapKey key: SortedKey) throws(XitDBError) -> CollectionIterator {
         try checkReadable()
         let slot = try resolved().slot

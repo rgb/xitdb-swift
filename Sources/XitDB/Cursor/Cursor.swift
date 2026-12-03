@@ -74,12 +74,49 @@ public struct Cursor<Access: CursorAccess> {
         self.freezeCount = other.freezeCount
     }
 
+    // THE THIRTEEN `@inline(__always)` ON THE CURSOR'S READ ENTRIES. Each is
+    // needed, and a read entry added to the cursor needs one.
+    //
+    // A collection is generic over its access, and so is the cursor under
+    // it. A public method of a collection that is declared where the
+    // access is still a parameter (`HashMap<Access>.cursor(forHash:)`) is
+    // compiled once for any access, and a client in another module cannot
+    // compile it again for its own: its body is not offered. Where such a
+    // method calls a method of `Cursor<Access>` that is left as a call, it
+    // has to hand over the metadata of `Cursor<Access>`, has only its own
+    // type's, and asks the runtime: a lookup in the runtime's table, by a
+    // hash of the type's arguments, at every call. A read by a hash paid
+    // one and a read by a key two; in 0.8.2 ninety-nine functions of the
+    // eight collections asked, every read among them (brief 44: a lookup
+    // by hash took 113 ns with it and 99 without, on one machine).
+    //
+    // With the cursor's entry compiled into the collection's method there
+    // is no call to hand metadata to. The optimiser does not do that
+    // unasked in code that is generic over the access, not even for
+    // `isRoot`, a getter of one line. So these are marked:
+    //
+    // - `checkReadable`, `isRoot` and `resolved`, which the other entries
+    //   call first: one of them left as a call brings the lookup back into
+    //   nearly every read;
+    // - the entries the collections call: `readPath` and `readPathSlot`
+    //   over a span, the getters of `slot` and `count`, `keyHash(of:)`
+    //   (KeyRepresentable.swift), and `iterator()` with the four
+    //   `iterator(from…)` (CollectionIterator.swift).
+    //
+    // Nothing a test can observe changes when one is lost, and a reader of
+    // the code sees an attribute that looks like decoration. The gate
+    // holds them: `scripts/metadata-lookups.sh` surveys the release
+    // build's object and fails by the name of each function that asks the
+    // runtime again. What they cost is the library's size: the bodies are
+    // in each reader and not once.
+
     /// Whether the cursor is from a transaction that did not commit: its
     /// bytes were truncated and the offsets reused, so nothing may be read
     /// from the file through it. The ``slot`` snapshot touches no bytes and
     /// stays readable.
     ///
     /// - Throws: ``XitDBError/staleCursor`` if it is.
+    @inline(__always)
     func checkReadable() throws(XitDBError) {
         if transaction != 0 && !isRoot && engine.transactionFailed(transaction) { throw .staleCursor }
     }
@@ -137,13 +174,14 @@ public struct Cursor<Access: CursorAccess> {
 
     /// Whether this is a cursor at the root of the engine.
     var isRoot: Bool {
-        slotPointer.position == RootHeader.position
+        @inline(__always) get { slotPointer.position == RootHeader.position }
     }
 
     /// The slot this cursor reads from. A root cursor only has a snapshot of
     /// the root, which goes stale with the next transaction, so it reads the
     /// root again each time. Everything that reads the slot goes through
     /// this.
+    @inline(__always)
     func resolved() throws(XitDBError) -> SlotPointer {
         if isRoot {
             return try engine.reader.resolvedRoot()
@@ -158,6 +196,7 @@ public struct Cursor<Access: CursorAccess> {
     /// - Returns: A cursor at the slot the path arrives at, or `nil` if
     ///   something on the way does not exist, an index names no element,
     ///   or that slot is empty.
+    @inline(__always)
     package func readPath(_ path: Span<PathPart>) throws(XitDBError) -> Cursor<ReadOnly>? {
         try checkReadable()
         do throws(XitDBError) {
@@ -177,6 +216,7 @@ public struct Cursor<Access: CursorAccess> {
     /// Follows a path from this cursor without writing, and returns the slot
     /// it arrives at, or `nil` if there is none, an index names no element,
     /// or it is empty.
+    @inline(__always)
     package func readPathSlot(_ path: Span<PathPart>) throws(XitDBError) -> Slot? {
         try checkReadable()
         do throws(XitDBError) {
@@ -200,7 +240,7 @@ public struct Cursor<Access: CursorAccess> {
     ///
     /// - Throws: Only for a root cursor, if the root cannot be read.
     public var slot: Slot {
-        get throws(XitDBError) {
+        @inline(__always) get throws(XitDBError) {
             try resolved().slot
         }
     }
@@ -366,7 +406,7 @@ public struct Cursor<Access: CursorAccess> {
     ///   keep one; ``XitDBError/staleCursor`` if the cursor is not a root
     ///   cursor and is from a transaction that did not commit.
     public var count: UInt64 {
-        get throws(XitDBError) {
+        @inline(__always) get throws(XitDBError) {
             try checkReadable()
             return try engine.reader.count(try resolved().slot)
         }

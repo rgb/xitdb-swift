@@ -114,6 +114,7 @@ extension Cursor {
     /// The hash of a key, by the hasher the cursor's database was given.
     ///
     /// - Throws: `noKeyHashing` if the database was given none.
+    @inline(__always)
     func keyHash(of key: some KeyRepresentable) throws(XitDBError) -> KeyHash {
         try engine.keyHash(of: key.keyBytes)
     }
