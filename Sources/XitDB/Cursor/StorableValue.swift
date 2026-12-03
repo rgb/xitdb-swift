@@ -182,8 +182,18 @@ extension String: StorableValue {
     ///   not valid UTF-8. Nothing is repaired: read such bytes as
     ///   `[UInt8]`.
     public init(reading cursor: Cursor<ReadOnly>) throws(XitDBError) {
-        guard let string = String(validating: try cursor.readBytes(), as: UTF8.self) else { throw .invalidUTF8 }
-        self = string
+        // Not `String(validating:as:)`: in the compiled library that is a
+        // call of a generic function inside the standard library, which is
+        // not compiled for UTF-8 at its caller and asks the runtime for
+        // its metadata at every call. `UTF8Span(validating:)` is not
+        // generic. For a short text the typed read took a third less time
+        // this way (94 ns to 61 on one machine, brief 44). Both refuse the
+        // same bytes: compared on every sequence of up to three bytes, on
+        // four million made ones and on every value of bytes in the
+        // fixtures.
+        let bytes = try cursor.readBytes()
+        guard let text = try? UTF8Span(validating: bytes.span) else { throw .invalidUTF8 }
+        self = String(copying: text)
     }
 
     /// Writes the string's UTF-8 as a byte array without a format tag.
