@@ -11,7 +11,9 @@
 #       release build), eight times with the stack at eight places (twenty-five
 #       seconds), three reads through a mapped file five times (seventeen seconds) and a
 #       read through each of two snapshots five times (eight seconds), and compares the least
-#       instructions an operation took, line by line, with the figures. A line
+#       instructions an operation took, line by line, with the figures. Each run of the
+#       benchmark makes a phase five times and prints the least of the five, so a line in
+#       memory is the least of forty runs and one of the other five of twenty-five. A line
 #       that takes more than a per cent more fails: ROSE, status 1. A line that takes
 #       more than a per cent less fails too and says to take the figures again: FELL,
 #       status 4. Left as they were, the figures would let that much cost come back
@@ -19,8 +21,8 @@
 #
 #   scripts/instructions.sh pin [figures]
 #       builds the plain release benchmark and writes the figures, the least a line
-#       over the eight places gone over twice, with the toolchain and the system they
-#       were taken on. Look at the diff before committing it.
+#       over the eight places gone over twice (eighty runs), with the toolchain and the
+#       system they were taken on. Look at the diff before committing it.
 #
 # Why: a check added to the reader's record read once cost an array list's read by
 # index 26% more instructions and a hash map's put 7%, by leaving a call where the
@@ -42,22 +44,29 @@
 # passes.
 
 #
-# A LINE THAT IS NOT AMONG THE EIGHTEEN is not a figure as "the least of eight". The
-# benchmark prints, for a phase in memory, the counts of the run whose TIME was the
-# median of five runs made at five depths of the stack (Sources/XitDBBenchmark/main.swift,
-# `middle`), and which of the five that is changes from one run of the process to the
-# next. For the eighteen the least over the placements, taken twice, has repeated to a
-# tenth of an instruction, and they are held to that by their pinning. Another line may
-# not: the write of `map_transactions` gave single runs up to 680 instructions a
-# transaction apart from one binary (1.2%), and the least of eight missed its floor in
-# four rounds of nine (2026-12-02, on two binaries that were one file byte for byte). A
-# release's notes had said "about 285 instructions a commit" from two such rounds, where
-# the floors gave 124. So, when a figure of a line that is not gated goes into notes or a
+# A LINE THAT IS NOT AMONG THE EIGHTEEN. Up to 0.8.2 the benchmark printed, for a
+# phase, the counts of the run whose TIME was the median of its five runs (made at five
+# depths of the stack), and which of the five that is changes from one run of the
+# process to the next. For the eighteen the least over the placements had repeated to a
+# tenth of an instruction all the same. Another line did not: the write of
+# `map_transactions` gave single lines up to 680 instructions a transaction apart from
+# one binary (1.2%), and the least of eight such lines missed its floor in four rounds
+# of nine (2026-12-02, on two binaries that were one file byte for byte). A release's
+# notes had said "about 285 instructions a commit" from two such rounds, where the
+# floors gave 124.
+#
+# Now a line carries the least of its own five runs, the most beside it, and all five
+# (`instructions`, `instructions_most`, `instructions_runs` in
+# Sources/XitDBBenchmark/main.swift, `report`): a count and a time are different
+# measures, and nothing makes a run take fewer instructions than the work needs. So a
+# line outside the eighteen is read by the rule the eighteen are pinned by, the least
+# over the placements. What is still to do when such a figure goes into notes or a
 # report:
-#   - look at its single runs first, every value, and say how far apart they are;
-#   - take rounds of the eight placements until the least has been seen twice within an
-#     instruction, at each commit compared, in one sitting, the binaries built beforehand
-#     and compared (two commits whose code is the same give one file);
+#   - look at the five of each line, every value: the floor is a figure once it has been
+#     seen more than once within an instruction, in one line or over the placements;
+#     say how far apart the runs are;
+#   - take both sides of a comparison in one sitting, the binaries built beforehand and
+#     compared (two commits whose code is the same give one file);
 #   - give the figure with how it was taken: how many runs, and that it is their floor.
 
 set -euo pipefail
@@ -104,7 +113,8 @@ system="macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion)), $(sysctl -n
 # one variable whose length moves the stack's start by sixteen bytes a run, over eight
 # places; the caller's environment, which differs between a terminal, a worktree and a
 # runner, has no part in it. `measure <rounds>` goes over the eight places that many
-# times.
+# times. The benchmark makes a phase five times in a process, each at another depth of
+# the stack, and its line is the least of the five: a round is forty runs.
 #
 # The thirteenth line is `map_compact write`: a map written by two thousand
 # transactions, compacted from a database in memory into one in memory, an instruction
@@ -139,7 +149,7 @@ measure() {
 # file: a hash map read by hash, an array list read by index, and typed reads of a
 # number and a text by key (the benchmark's read-path mode, at a tenth of its size, on a
 # file storage that reads through its memory map). The least over `measure_mapped
-# <runs>` runs.
+# <runs>` runs of the benchmark, each line of which is the least of its five.
 #
 # Why these are held: a read through a mapped storage once made a run-time check of
 # exclusive access for every read of the storage (one for each of the seven a list's
@@ -160,7 +170,9 @@ measure() {
 # high. That is headroom a real change does not have, and a failure nobody caused once
 # a line stands near its per cent. Nothing makes a run take fewer instructions than
 # the work needs, so the least of five is the work as the least of three is, and three
-# high runs in five leave it standing.
+# high runs in five leave it standing. (Those were lines that carried the count of
+# the run of median time. A line is the least of its five runs since brief 45; how
+# often one is high now was not counted again, and the five are kept.)
 mapped=(map_insert list_append map_typed)
 measure_mapped() {
     local run
@@ -228,11 +240,12 @@ if [ "$mode" = pin ]; then
         echo "# The instructions an operation takes, by the benchmark's own count: what"
         echo "# scripts/instructions.sh holds the gate's plain release build to, within a per cent."
         echo "# Thirteen lines in memory, a map's compaction the last of them, the least a line"
-        echo "# over eight places of the stack, twice;"
+        echo "# over eight places of the stack, twice, the benchmark printing at each the least"
+        echo "# of its five runs (eighty runs);"
         echo "# three reads through a mapped file (\`mapped_\`) and a list's read by index through"
         echo "# a snapshot of a mapped file and of a database in memory (\`snapshot_\`), the least"
-        echo "# of five runs. Taken with \`scripts/instructions.sh pin\`; take them again on"
-        echo "# another toolchain, processor or major version of the system."
+        echo "# of five runs of the benchmark (twenty-five). Taken with \`scripts/instructions.sh pin\`;"
+        echo "# take them again on another toolchain, processor or major version of the system."
         echo "toolchain: $toolchain"
         echo "system: $system"
         echo "$measured"

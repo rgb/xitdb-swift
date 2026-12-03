@@ -31,11 +31,23 @@
 // ran a list's iteration in memory in 16.0 to 16.9 ms, a spread of 5%. So
 // a difference of about that size between two binaries is not the
 // library's until the instructions say so. On macOS each line has
-// `instructions` and `cycles`, the processor's counts for the phase (the
-// median run's), which the system gives a process about itself: equal
-// instructions with more cycles is layout and not work. iOS has no such
-// call, and Linux gives no such count without a permission the benchmark
-// does not ask for: the lines have none there.
+// `instructions` and `cycles`, the processor's counts for the phase, which
+// the system gives a process about itself: equal instructions with more
+// cycles is layout and not work. iOS has no such call, and Linux gives no
+// such count without a permission the benchmark does not ask for: the lines
+// have none there.
+//
+// A count is not the median run's, as the time is. Each is the least of
+// its own five runs, with the most beside it (`instructions_most`,
+// `cycles_most`) and all five in the order they were made
+// (`instructions_runs`, `cycles_runs`). A count and a time are different
+// measures: nothing makes a run take fewer instructions than the work
+// needs, so the least is the work, while which run has the median time
+// changes from one process to the next, and its count with it (a
+// transaction's write gave counts 1.2% apart from one binary that way, and
+// a release's notes a figure that was not the floor). The five show
+// whether the floor was reached more than once and how far the runs stand
+// apart, without a second sitting.
 //
 // For a profiler, one phase of one workload on one kind of storage can be
 // run over and over for a number of seconds:
@@ -1121,8 +1133,10 @@ enum Phase: String, CaseIterable {
     case write, read, iterate
 }
 
-/// One line for a phase: the run of median time, with its counts where
-/// there are any.
+/// One line for a phase: the time of the run of median time, and, where
+/// the system gives counts, each count's least over the runs, its most, and
+/// every run's in the order the runs were made. The least and not the
+/// median run's: see the head of this file.
 func report(
     _ workload: Workload, _ phase: Phase, _ kind: StorageKind, _ runs: [Measurement], _ fileSize: UInt64
 ) {
@@ -1131,8 +1145,19 @@ func report(
         format: #"{"workload": "%@", "phase": "%@", "kind": "%@", "n": %ld, "median_ms": %.6f, "file_size": %llu"#,
         workload.name, phase.rawValue, kind.rawValue, workload.size, middle.milliseconds, fileSize
     )
-    if let instructions = middle.instructions, let cycles = middle.cycles {
-        line += String(format: #", "instructions": %llu, "cycles": %llu"#, instructions, cycles)
+    let instructions = runs.compactMap(\.instructions)
+    let cycles = runs.compactMap(\.cycles)
+    // Counts for every run or for none: a least over some of the runs would
+    // be taken for the least over all.
+    if instructions.count == runs.count, cycles.count == runs.count,
+        let leastInstructions = instructions.min(), let mostInstructions = instructions.max(),
+        let leastCycles = cycles.min(), let mostCycles = cycles.max()
+    {
+        line += String(
+            format: #", "instructions": %llu, "instructions_most": %llu, "cycles": %llu, "cycles_most": %llu"#,
+            leastInstructions, mostInstructions, leastCycles, mostCycles)
+        line += #", "instructions_runs": [\#(instructions.map(String.init).joined(separator: ", "))]"#
+        line += #", "cycles_runs": [\#(cycles.map(String.init).joined(separator: ", "))]"#
     }
     print(line + "}")
 }
