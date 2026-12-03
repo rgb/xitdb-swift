@@ -34,10 +34,10 @@ final class DatabaseIdentity {
     /// header, from that write returning until a sync after a root header
     /// passes. `nil` at every other time, and always for a database that
     /// only reads. A size is held only for a commit the engine made: of
-    /// those it knows that the bytes under the size went to the disk in a
-    /// sync that passed before the root header named them, which it does
-    /// not know of a root header it has only written again
-    /// (``Database/sync()``).
+    /// those it knows that the bytes under the size went to the disk, as
+    /// far as the durability calls for, in a sync that passed before the
+    /// root header named them, which it does not know of a root header it
+    /// has only written again (``Database/sync()``).
     ///
     /// While a size is held the reader goes by it and does not ask the
     /// storage for the root header's (``DatabaseReader/rootHeader()``). A

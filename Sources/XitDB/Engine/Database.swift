@@ -108,8 +108,8 @@ public final class Database {
     /// of the same file reads the storage's bytes, and can see the commit
     /// before until ``sync()`` or a later commit has written the root header
     /// again. A ``sync()`` that failed makes the database hold nothing that
-    /// it did not hold: it made no commit, and goes on reading what the
-    /// storage reads.
+    /// it did not hold: it made no commit, and reads as it read, by a size
+    /// it held, or else what the storage reads.
     ///
     /// What it does not say:
     ///
@@ -626,8 +626,7 @@ public final class Database {
     /// Writes the root header again and asks the storage for the sync that
     /// ends a commit: when it returns, the commit this database reads is
     /// on the disk as far as the storage's durability calls for. It
-    /// commits nothing, and what the database reads is the same before and
-    /// after.
+    /// commits nothing, and changes nothing that the database goes by.
     ///
     /// A call that committed and returned has made this sync. It is for
     /// the commit that is not known to be synced: the one whose call threw
@@ -671,8 +670,8 @@ public final class Database {
     /// ``BufferedFileStorage`` flushes. It promises what a commit that
     /// returned promises at the storage's durability, and no more.
     ///
-    /// When it throws, what the database reads has not changed, and the
-    /// error says which of two it was. Where the database holds a commit that
+    /// When it throws, it has changed nothing that the database goes by, and
+    /// the error says which of two it was. Where the database holds a commit that
     /// is not synced, the error is ``XitDBError/commitNotSynced(_:)``, with the
     /// storage's error inside: the commit stands, and is still not known to
     /// be on the disk. That is what a write that waits on this sync is to be
@@ -689,11 +688,13 @@ public final class Database {
     /// A call that throws once it has tried to write the root header leaves
     /// the sync owed, whatever was owed before: ``hasUnsyncedCommit`` is
     /// `true` from then until a sync passes. Nothing else changes. The
-    /// database holds no commit that it did not hold, goes on reading what
-    /// the storage reads, and this call made again, if it fails again,
-    /// throws as it threw. A call that throws before that write (inside a
-    /// transaction, on a storage that is closed, on a root header that
-    /// cannot be read) leaves everything as it was.
+    /// database holds no commit that it did not hold and reads as it read,
+    /// by the size it holds or, holding none, what the storage reads; and
+    /// this call made again, if it fails again, throws in the same form:
+    /// ``XitDBError/commitNotSynced(_:)`` where a commit is held, the
+    /// storage's error as it came where none is. A call that throws before
+    /// that write (inside a transaction, on a storage that is closed, on a
+    /// root header that cannot be read) leaves everything as it was.
     ///
     /// **Where the promise does not hold.** It holds for every commit this
     /// library made with its syncs: such a commit has its bytes on the disk
@@ -742,7 +743,8 @@ public final class Database {
             //
             // Nothing is held because of this call. The engine holds a
             // commit's size where it knows that the bytes under it went to
-            // the disk in a sync that passed before the root header named
+            // the disk, as far as the durability calls for, in a sync that
+            // passed before the root header named
             // them. Of a root header it has only written again it knows no
             // such thing: the file may be one whose writer made no sync, and
             // then the sync that failed here was the first to cover those
@@ -1035,11 +1037,14 @@ public final class Database {
     ///   (``truncate(toCommitted:rootHeaderWritten:)``), and if that write
     ///   fails nothing is cut and the error stays the storage's:
     ///   `commitInDoubt` does not come of it. A replica's sync from its
-    ///   source cuts nothing as it ends: its next such sync cuts as it
-    ///   begins, or the next transaction.
+    ///   source cuts nothing as it ends: its next sync at its committed
+    ///   size writes the held size and cuts as it begins, as does the next
+    ///   transaction; a sync from 0 empties the storage instead.
     /// - The read fails, or gives other bytes, as a torn write leaves:
     ///   where the engine holds no size, the commit is in doubt, and
-    ///   nothing is cut. Where it holds the size of an earlier commit
+    ///   nothing is cut here; the failed transaction's cut as it ends
+    ///   reads the root header anew, and cuts only if the storage then
+    ///   reads the earlier size. Where it holds the size of an earlier commit
     ///   that is not synced, it goes by that size whatever the root header
     ///   holds, and the later commit was not made; so it writes the held
     ///   size back before anything is cut. If that write passes, what the

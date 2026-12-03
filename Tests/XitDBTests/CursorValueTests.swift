@@ -179,6 +179,21 @@ import Testing
             var span = two.mutableSpan
             return try get(database, "short").readBytes(into: &span)
         }
+        #expect(two == [0xEE, 0xEE])
+        // a buffer too small for the read that gives the format tag: a
+        // value in a record of its own, and one in its slot
+        var smallAgain = [UInt8](repeating: 0xEE, count: 2999)
+        #expect(throws: XitDBError.streamTooLong) {
+            var span = smallAgain.mutableSpan
+            return try get(database, "long").readBytesWithFormatTag(into: &span).count
+        }
+        #expect(smallAgain.allSatisfy { $0 == 0xEE })
+        var one = [UInt8](repeating: 0xEE, count: 1)
+        #expect(throws: XitDBError.streamTooLong) {
+            var span = one.mutableSpan
+            return try get(database, "tagged").readBytesWithFormatTag(into: &span).count
+        }
+        #expect(one == [0xEE])
         // a short value that fills the buffer exactly
         var three = [UInt8](repeating: 0xEE, count: 3)
         var threeSpan = three.mutableSpan

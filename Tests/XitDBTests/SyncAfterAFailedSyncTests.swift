@@ -71,6 +71,12 @@ final class SystemLikeStorage: WritableStorage {
     /// Whether reads at the watched offset fail from the first write there
     /// that fails: a storage that cannot say what such a write left.
     var readsThereFailAfterAFailedWrite = false
+    /// How many reads at the watched offset fail after a write there that
+    /// fails, and no more: a storage that cannot say for a moment what
+    /// such a write left, and then can.
+    var readsThereThatFailAfterAFailedWrite = 0
+    /// How many of those are still to fail.
+    private var failingReadsLeft = 0
 
     /// Whether a sync after a root header fails.
     var failsTheSyncAfterARootHeader = false
@@ -110,6 +116,10 @@ final class SystemLikeStorage: WritableStorage {
 
     func read(into buffer: inout MutableSpan<UInt8>, range: Range<Int>, at offset: UInt64) throws(XitDBError) -> Int {
         if offset == failsReadsAt { throw Self.failure }
+        if offset == watchedOffset, failingReadsLeft > 0 {
+            failingReadsLeft -= 1
+            throw Self.failure
+        }
         guard offset < UInt64(memory.count) else { return 0 }
         let start = Int(offset)
         let count = min(range.count, memory.count - start)
@@ -155,6 +165,7 @@ final class SystemLikeStorage: WritableStorage {
         }
         if kept != nil {
             if readsThereFailAfterAFailedWrite { failsReadsAt = offset }
+            failingReadsLeft = readsThereThatFailAfterAFailedWrite
             throw Self.failure
         }
     }

@@ -217,6 +217,9 @@ import XitDBHashing
 
     /// Where a commit was held when the call was made, nothing is new: the
     /// error is `commitNotSynced`, the commit stays held and the sync owed.
+    /// A second call that fails throws in the same form, also where it
+    /// fails at another step: here the first in the storage's sync and the
+    /// second in the write of the root header.
     @Test func whereACommitWasHeldItStaysHeld() throws {
         let (database, storage, _) = try Self.aDatabaseThatOwesNothing()
         storage.failsTheSyncAfterARootHeader = true
@@ -226,6 +229,13 @@ import XitDBHashing
         #expect(database.heldCommittedSize == held)
         #expect(database.hasUnsyncedCommit)
         storage.failsTheSyncAfterARootHeader = false
+        storage.asked = []
+        storage.failuresOfWritesThere = [0]
+        #expect(Self.error { try database.sync() } == .commitNotSynced(Self.failure))
+        #expect(storage.asked == [.headerWrite(held, kept: 0)])
+        #expect(database.heldCommittedSize == held)
+        #expect(database.hasUnsyncedCommit)
+        #expect(try Self.number(in: database) == 2)
         try database.sync()
         #expect(database.heldCommittedSize == nil)
         #expect(!database.hasUnsyncedCommit)

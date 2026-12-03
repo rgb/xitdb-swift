@@ -570,6 +570,43 @@ import XitDBHashing
         #expect(try Self.number(in: database) == 3)
     }
 
+    /// Nothing is held, and the read back fails once: the commit is in
+    /// doubt, and nothing is cut where the failed write is settled. But
+    /// the failed transaction reads the root header anew as it ends, to
+    /// cut what it left, and the storage reads again by then and has the
+    /// size from before: so the later commit's bytes are cut, while the
+    /// error thrown stays `commitInDoubt`. It agrees with the rule, since
+    /// the root header names the earlier size, and with what the error
+    /// asks of its catcher: `committedSize` says "not committed". (Where
+    /// the storage still reads neither size, as after a torn write, that
+    /// cut finds no committed size to go to and cuts nothing:
+    /// `ASyncThatFailedIsOwedTests.theLaterCallsAreAsWhereNothingIsHeld`.)
+    @Test func whereTheReadBackFailedOnceTheTransactionsEndCutsByWhatTheStorageThenReads() throws {
+        let storage = SystemLikeStorage()
+        let database = try Database(creating: storage, hashing: SHA256.self)
+        try Self.put(1, in: database)
+        try Self.put(2, in: database)
+        let (sizes, later) = (try Self.sizes.get(), try Self.laterSize.get())
+        storage.watchedOffset = database.header.fileSizePosition
+        storage.asked = []
+        storage.failuresOfWritesThere = [0]
+        storage.readsThereThatFailAfterAFailedWrite = 1
+
+        #expect(
+            Self.error { try Self.putLater(in: database) }
+                == .commitInDoubt(committedSizeIfItStands: later, Self.failure))
+        #expect(storage.asked == [.headerWrite(later, kept: 0), .cut(to: sizes[1])])
+        #expect(storage.length == sizes[1])
+        #expect(try database.committedSize == sizes[1])
+        #expect(try Self.number(in: database) == 2)
+        #expect(database.hasUnsyncedCommit)
+
+        // and the transaction made again commits
+        try Self.putLater(in: database)
+        #expect(try database.committedSize == later)
+        #expect(try Self.number(in: database) == 3)
+    }
+
     /// Where nothing is held, the size a cut goes to was read from the
     /// storage a moment before, and nothing is written.
     @Test func whereNothingIsHeldACutWritesNothing() throws {

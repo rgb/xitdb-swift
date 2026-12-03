@@ -531,17 +531,18 @@ public enum XitDBError: Error, Sendable {
     /// the later one was not made, and the storage's error is thrown as it
     /// came, whatever follows: the cut that ends the failed transaction
     /// writes the earlier size into the root header first, and where that
-    /// write fails nothing is cut, and this case does not come of it. If
-    /// the storage reads neither, or cannot be read, the database writes the
+    /// write fails nothing is cut, and this case does not come of it. If the
+    /// storage reads neither, or cannot be read, the database writes the
     /// earlier commit's size back into the root header at once, before it
     /// cuts anything, and where that write passes, the later commit was not
     /// made either. This case is thrown there only where that write fails
     /// too. ``Database/committedSize`` then gives the earlier commit's size:
     /// for this database the later commit was not made, nothing of it is cut
     /// until that size is in the root header again (a transaction tries the
-    /// write once more as it ends; the next transaction writes it before
-    /// its cut, and so does a replica's next sync from its source, which
-    /// cuts nothing as it ends), and until then another opener of the
+    /// write once more as it ends; the next transaction writes it before its
+    /// cut, and so does a replica's next sync at its committed size (the
+    /// replica's sync that failed cuts nothing as it ends; a sync from 0
+    /// empties the storage instead)), and until then another opener of the
     /// storage can find the later commit.
     ///
     /// A ``FileStorage`` writes the header straight to its file. A
