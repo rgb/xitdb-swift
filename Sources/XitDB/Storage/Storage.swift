@@ -155,7 +155,8 @@ public protocol WritableStorage: AnyObject, ReadableStorage {
     ///   the buffer and not in the file. In ``Database/sync()`` the
     ///   database throws ``XitDBError/commitNotSynced(_:)`` with this
     ///   error inside where it holds a commit that is not synced, and this
-    ///   error as it came where it holds none.
+    ///   error as it came where it holds none, from when it holds the
+    ///   commit whose root header it had just written again.
     func sync(_ point: SyncPoint) throws(XitDBError)
 }
 

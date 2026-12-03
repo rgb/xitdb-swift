@@ -80,27 +80,35 @@ public final class Database {
 
     /// Whether the storage is owed the sync that ends a commit: this
     /// database has made a commit, or may have, that is not known to be on
-    /// the disk.
+    /// the disk, or has given the storage a root header again in a
+    /// ``sync()`` that did not pass.
     ///
-    /// It is `true` from the moment a commit's root header is given to the
-    /// storage until a sync after a root header passes: the one that ends
-    /// that commit, the one that ends a later commit, or ``sync()``. So it
-    /// is `false` after every call that committed and returned, and `true`
-    /// after ``XitDBError/commitNotSynced(_:)``. It is `true` as well
-    /// after ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``,
-    /// whether or not the commit turns out to stand, and after a storage's
-    /// error from a root header's write that committed nothing: a commit
-    /// that stands owes its sync, and where none was made, the root header
-    /// was written to all the same, and the sync writes again the size
-    /// the database goes by, and changes nothing that the database reads.
+    /// It is `true` from the moment a root header is given to the storage,
+    /// a commit's or the one ``sync()`` writes again, until a sync after a
+    /// root header passes: the one that ends that commit, the one that ends
+    /// a later commit, or ``sync()``. So it is `false` after every call
+    /// that committed and returned and after every ``sync()`` that
+    /// returned, and `true` after ``XitDBError/commitNotSynced(_:)``. It is
+    /// `true` as well after
+    /// ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)``, whether or
+    /// not the commit turns out to stand, and after a storage's error from
+    /// a root header's write that committed nothing: a commit that stands
+    /// owes its sync, and where none was made, the root header was written
+    /// to all the same, and the sync writes again the size the database
+    /// goes by, and changes nothing that the database reads. And it is
+    /// `true` after a ``sync()`` that threw once it had tried that write,
+    /// whatever was owed before, on a database just opened too: what the
+    /// disk has of those eight bytes is not known until a sync has passed.
     ///
-    /// While the database holds a commit, which is from
-    /// ``XitDBError/commitNotSynced(_:)`` until a sync passes, it reads that
-    /// commit by the size it wrote and does not ask the storage for it: a
-    /// system can give back older bytes after a sync that failed, and the
-    /// database that made a commit does not go back with it. Another opener
-    /// of the same file reads the storage's bytes, and can see the commit
-    /// before until ``sync()`` or a later commit has written the root header
+    /// While the database holds a commit, it reads that commit by the size
+    /// it wrote and does not ask the storage for it: a system can give back
+    /// older bytes after a sync that failed, and the database that wrote a
+    /// commit's root header does not go back with it. It holds one from
+    /// ``XitDBError/commitNotSynced(_:)`` until a sync passes, and from a
+    /// ``sync()`` whose write of the root header passed and whose sync then
+    /// failed, for the commit that root header names. Another opener of the
+    /// same file reads the storage's bytes, and can see the commit before
+    /// until ``sync()`` or a later commit has written the root header
     /// again.
     ///
     /// What it does not say:
@@ -663,20 +671,34 @@ public final class Database {
     /// ``BufferedFileStorage`` flushes. It promises what a commit that
     /// returned promises at the storage's durability, and no more.
     ///
-    /// When it throws, nothing has changed for this database, and the error
-    /// says which of two it was. Where the database holds a commit that is
-    /// not synced, the error is ``XitDBError/commitNotSynced(_:)``, with the
+    /// When it throws, what the database reads has not changed, and the
+    /// error says which of two it was. Where the database holds a commit that
+    /// is not synced, the error is ``XitDBError/commitNotSynced(_:)``, with the
     /// storage's error inside: the commit stands, and is still not known to
     /// be on the disk. That is what a write that waits on this sync is to be
     /// told, and a handler that goes by an error's kind tells it unaided; for
     /// the caller of this method it means that the sync is still owed, to be
     /// asked for again or made by the next commit. Where the database holds
-    /// none, as on a database just opened, or after a commit in doubt or a
-    /// root header's write that committed nothing while no earlier commit was
-    /// owed its sync, the error is the storage's as it came: a
-    /// ``XitDBError/storageFailure(errno:)`` there is of the kind
+    /// none when the call is made, as on a database just opened, or after a
+    /// commit in doubt or a root header's write that committed nothing while
+    /// no earlier commit was owed its sync, the error is the storage's as it
+    /// came: a ``XitDBError/storageFailure(errno:)`` there is of the kind
     /// ``XitDBError/Kind/storage`` and means what that kind says, that asking
     /// again later is the right answer.
+    ///
+    /// A call that throws once it has tried to write the root header leaves
+    /// the sync owed, whatever was owed before: ``hasUnsyncedCommit`` is
+    /// `true` from then until a sync passes. Where the write passed and the
+    /// storage's sync failed, the database is where a commit's failed sync
+    /// leaves it, and holds the size it wrote as it holds such a commit's:
+    /// it goes on reading that commit whatever the system then gives back
+    /// for the root header, and this call made again, if it fails again,
+    /// throws ``XitDBError/commitNotSynced(_:)``. Bytes that name no commit
+    /// are not held: the empty root header of a copy that did not finish,
+    /// or what a torn write left after a commit in doubt. A call that
+    /// throws before that write (inside a transaction, on a storage that is
+    /// closed, on a root header that cannot be read) leaves everything as
+    /// it was.
     ///
     /// After ``XitDBError/commitInDoubt(committedSizeIfItStands:_:)`` it
     /// does not say whether the commit stands: ask ``committedSize`` for
@@ -695,15 +717,27 @@ public final class Database {
     ///   been closed; and whatever a storage of the caller's own throws.
     public func sync() throws(XitDBError) {
         guard transactionStart == nil else { throw .nestedTopLevelWrite }
+        let heldACommit = heldCommittedSize != nil
+        var written: UInt64?
         do throws(XitDBError) {
-            try writeTheRootHeaderAgain()
+            written = try writeTheRootHeaderAgain()
             try storage.sync(.afterRootHeader)
         } catch {
             // A commit this database holds stands, whatever failed here,
             // and is still not known to be on the disk: the error says so.
-            // Where none is held, no commit of this database's is known to
-            // be unsynced, and the storage's error is its own.
-            throw heldCommittedSize != nil ? .commitNotSynced(error) : error
+            if heldACommit { throw .commitNotSynced(error) }
+            // None was held when the call was made, so the storage's error
+            // is its own. But where the root header's write passed and the
+            // sync after it failed, the database is where a commit's failed
+            // sync leaves it: a root header written and not known to be on
+            // the disk, which a system may now keep in memory only, or give
+            // back as it was before. So the engine holds the size it wrote
+            // from here, as after such a commit, where that size is a
+            // commit's. Bytes that name none are not held: the empty root
+            // header of a copy that did not finish, or what a torn write
+            // left, are the storage's to say.
+            if let written, reader.isACommitsSize(written) { heldCommittedSize = written }
+            throw error
         }
         nothingIsOwedASync()
     }
@@ -723,18 +757,28 @@ public final class Database {
     /// bytes may then be the old ones, the new or torn, which is a crash's
     /// concern and another opener's, as after any commit in doubt.
     ///
+    /// From the write being tried the storage is owed a sync after a root
+    /// header (``hasUnsyncedCommit``), as from a commit's write of it.
+    ///
+    /// - Returns: The committed size it wrote, which ``sync()`` holds if
+    ///   the sync after it fails.
     /// - Throws: The storage's error as it came; `endOfStream` if the
     ///   storage ends before the root header does.
-    private func writeTheRootHeaderAgain() throws(XitDBError) {
+    private func writeTheRootHeaderAgain() throws(XitDBError) -> UInt64 {
         if let held = heldCommittedSize {
+            // A size is held only while a sync is owed: the flag is set.
             try writeCommittedSize(held)
-        } else {
-            var bytes = InlineArray<8, UInt8>(repeating: 0)
-            var span = bytes.mutableSpan
-            let read = try storage.read(into: &span, at: header.fileSizePosition)
-            guard read == 8 else { throw .endOfStream }
-            try storage.write(bytes.span, at: header.fileSizePosition)
+            return held
         }
+        var bytes = InlineArray<8, UInt8>(repeating: 0)
+        var span = bytes.mutableSpan
+        let read = try storage.read(into: &span, at: header.fileSizePosition)
+        guard read == 8 else { throw .endOfStream }
+        // From here a root header's write is tried, and what the disk has
+        // of it is not known until a sync has passed, as from a commit's.
+        hasUnsyncedCommit = true
+        try storage.write(bytes.span, at: header.fileSizePosition)
+        return bytes.span.bigEndian(at: 0)
     }
 
     /// Makes everything the transaction in progress has written so far
