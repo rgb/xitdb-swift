@@ -202,6 +202,19 @@ import XitDBHashing
         #expect(storage.disk == storage.memory)
     }
 
+    /// A storage that ends inside the root header: the eight bytes cannot
+    /// be read whole, the call throws `endOfStream` before any write, and
+    /// nothing is owed, as where the read itself fails.
+    @Test func whereTheStorageEndsInsideTheRootHeaderNothingIsOwed() throws {
+        let (database, storage, position) = try Self.aDatabaseThatOwesNothing()
+        try storage.truncate(to: position + 4)
+        storage.asked = []
+
+        #expect(Self.error { try database.sync() } == .endOfStream)
+        #expect(storage.asked.isEmpty)
+        #expect(!database.hasUnsyncedCommit)
+    }
+
     /// Where a commit was held when the call was made, nothing is new: the
     /// error is `commitNotSynced`, the commit stays held and the sync owed.
     @Test func whereACommitWasHeldItStaysHeld() throws {
