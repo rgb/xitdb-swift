@@ -205,6 +205,12 @@ of a mapped file and of a database in memory. A line more than a per cent over i
 than a per cent under, until the figures are taken again with `scripts/instructions.sh pin`. Anywhere else it compares
 nothing and says so.
 
+On arm64 it also holds a list of names, `scripts/metadata-lookups.txt`: the functions of the release build that ask the
+Swift runtime for the metadata of one of the library's generic types each time they run. A read through a collection
+asks for none, by thirteen `@inline(__always)` on the cursor's read entries that no test can hold, since nothing a test
+observes changes when one is lost; a function that asks and is not on the list fails the gate by its name, and so does a
+listed one that no longer asks. On another processor the step prints what it finds and compares nothing.
+
 Issues are welcome: bug reports, questions about the conformance suite, requests. The repository does not take pull
 requests, since every change goes through the gate and the conformance suite here; a reader with a fix opens an
 issue.
