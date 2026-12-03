@@ -76,14 +76,25 @@ cold walk, the other's is a cliff. In doubt take `.memoryMap`, whose price is a 
 not collapse when the file outgrows memory. The stream of committed bytes that feeds a replica,
 ``Database/readCommitted(from:to:into:)-(_,_,Sink)``, reads by file calls either way, as the system reads ahead of them.
 
-The Mac's and the container's figures are of this release, taken on 2026-11-18; "under half" is a container held to half
-the file's size in memory. The container's cold page comes from the Mac's memory, so its cold reads are not a disk's.
-The runner is Linux in a virtual machine on a Ryzen 7 PRO 5750GE, 4 processors, 7.9 GB, ext4 on a virtual disk that
-reads ahead by 8 MB, in a container with no limit and held to half and to a quarter of the file, measured on 2026-12-01
-on this release's code. No Linux machine with a disk of its own has been measured: there a cold walk through
-`.memoryMap` waits for the device at every page and may cost more than the nine to eleven times seen, and a
-disk that reads ahead by 128 KB may make the cliff lower than the hundredfold seen. The direction of the table does not
-depend on either; its numbers do.
+Readers on several threads read through a map. By file calls each of their reads is a system call, and macOS serves one
+file's reads more slowly the more threads make them, in one process or in several: a scan of a million records, shared
+out among the threads, took 2.4 s on one thread and 6.1 s on ten by file calls, and 0.52 s and 0.084 s through the map.
+Linux serves several readers of a file well, but not through one descriptor: ten threads reading through one
+``Snapshot`` took 0.72 s by file calls, ten that had each opened the file 0.26 s, and through the map 0.11 s (one
+thread: 1.66 s by file calls, 0.60 s through the map).
+
+The Mac's and the container's figures were taken on 2026-11-18, for 0.6.0, all but the readers' on several threads;
+since 0.8.3 the first table's reads through a map or in memory take two to four per cent fewer instructions than they
+did then. "Under half" is a container held to half the file's size in memory. The container's cold page comes from the
+Mac's memory, so its cold reads are not a disk's. The runner is Linux in a virtual machine on a Ryzen 7 PRO 5750GE, 4
+processors, 7.9 GB, ext4 on a virtual disk that reads ahead by 8 MB, in a container with no limit and held to half and
+to a quarter of the file, measured on 2026-12-01 on 0.7.0's code. No Linux machine with a disk of its own has been
+measured: there a cold walk through `.memoryMap` waits for the device at every page and may cost more than the nine to
+eleven times seen, and a disk that reads ahead by 128 KB may make the cliff lower than the hundredfold seen. The
+direction of the table does not depend on either; its numbers do. The readers' figures are of 0.8.2, taken on 2026-12-02
+on another Mac of the same kind (an M4 with ten processors, four fast and six slow, macOS 27.2.1) and in a Linux
+container on it: a file of a million records in a sorted map, each a map of an age and, in nine of ten, a city, the file
+in the system's memory, a field looked up by a hash made once, the least of five runs.
 
 A compaction of the database itself does not pay `.memoryMap`'s price. For its length the storage reads through a second
 mapping of the file, left to the system's reading ahead, while its own map stays as it was told for the readers beside

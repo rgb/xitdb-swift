@@ -58,6 +58,14 @@ from bytes, or a `String` from a number or a collection throws ``XitDBError/unex
 `[UInt8]` read a byte array whatever its format tag. A `String` reads the bytes as UTF-8, and bytes that are not valid
 UTF-8 throw ``XitDBError/invalidUTF8``: nothing is repaired, and `[UInt8]` reads them.
 
+A `String` and a `[UInt8]` each make an array for the bytes, and for a short value the array is most of the read.
+``Cursor/readBytes(into:)`` reads into a buffer the caller has, a `MutableSpan<UInt8>`, and makes none: it writes the
+bytes from the buffer's start, leaves the rest as it was, and returns how many it read. Read warm through a map on an M4
+Mac with 0.8.3, a text of four to six bytes took 16 ns that way, and 42 ns by ``Cursor/readBytes(maxCount:)``. The
+buffer has to be large enough: where the value does not fit, it throws ``XitDBError/streamTooLong`` and nothing is read
+into the buffer, and a caller that does not know the length asks ``Cursor/count`` first.
+``Cursor/readBytesWithFormatTag(into:)`` is the same with the value's format tag.
+
 Numbers and short byte arrays cost nothing beyond their slot: a byte array of at most eight bytes with no zero byte in
 it, or six with a format tag, is stored in the slot, as ``Bytes/isShort`` says. Any other has a record of its own, with
 an eight-byte length in front, as does one written a part at a time (<doc:LargeByteArrays>).
